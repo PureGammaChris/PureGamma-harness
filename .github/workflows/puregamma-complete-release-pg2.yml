@@ -1,0 +1,182 @@
+name: PureGamma complete desktop prerelease
+
+on:
+  push:
+    branches: ['build/puregamma-complete-0.2.3-alpha.2-pg.2']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: puregamma-complete-0.2.3-alpha.2-pg.2
+  cancel-in-progress: false
+
+env:
+  SOURCE_SHA: f42fa65edd6410d9e454a787813ad3f688c62f39
+  RELEASE_VERSION: 0.2.3-alpha.2-pg.2
+
+jobs:
+  desktop:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            runner: windows-2025
+            platform: windows
+            arch: x64
+            artifact: puregamma-windows-x64
+          - name: Apple Silicon macOS
+            runner: macos-26
+            platform: macos
+            arch: arm64
+            artifact: puregamma-macos-arm64
+          - name: Intel macOS
+            runner: macos-15-intel
+            platform: macos
+            arch: x64
+            artifact: puregamma-macos-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      DSH_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/puregamma-pnpm
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Confirm source and native architecture
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          if test "${{ matrix.platform }}" = macos; then
+            test "$(uname -m)" = "${{ matrix.arch }}"
+          fi
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify plugin installation preserves user data
+        run: node --test pg-harness/install.test.mjs
+      - name: Build and verify packaged runtime
+        run: |
+          if test "${{ matrix.platform }}" = windows; then
+            pnpm run package:desktop:win:x64:unsigned
+          elif test "${{ matrix.arch }}" = arm64; then
+            pnpm run package:desktop:mac:arm64:unsigned --dir
+          else
+            pnpm run package:desktop:mac:x64:unsigned --dir
+          fi
+      - name: Stage verified package
+        run: |
+          mkdir -p release-assets
+          if test "${{ matrix.platform }}" = windows; then
+            mapfile -t installers < <(find apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts -maxdepth 1 -type f -name '*.exe')
+            test "${#installers[@]}" = 1
+            cp "${installers[0]}" "release-assets/puregamma-harness-v${RELEASE_VERSION}-windows-x64.exe"
+            node scripts/verify-puregamma-bundled-plugins.mjs apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked/resources/pg-harness
+          else
+            stage="stage/PureGamma-Harness-${RELEASE_VERSION}"
+            archive="release-assets/puregamma-harness-v${RELEASE_VERSION}-macos-${{ matrix.arch }}.zip"
+            if test "${{ matrix.arch }}" = arm64; then
+              source_app='apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts/mac-arm64/PureGamma Harness.app'
+            else
+              source_app='apps/desktop/.desktop-build/targets/mac-x64/unsigned-artifacts/mac/PureGamma Harness.app'
+            fi
+            mkdir -p "$stage/bundled-plugins"
+            cp -R "$source_app" "$stage/"
+            cp 'pg-harness/Install PureGamma Harness.command' pg-harness/README.md pg-harness/README.zh.md "$stage/"
+            chmod +x "$stage/Install PureGamma Harness.command"
+            cp pg-harness/bundled-plugins/inventory.json "$stage/bundled-plugins/"
+            app="$stage/PureGamma Harness.app"
+            executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+            test "$(lipo -archs "$app/Contents/MacOS/$executable")" = "${{ matrix.arch }}"
+            node scripts/verify-puregamma-bundled-plugins.mjs "$app/Contents/Resources/pg-harness"
+            codesign --verify --deep --strict "$app"
+            ditto -c -k --norsrc --keepParent "$stage" "$archive"
+            unzip -tq "$archive"
+            mkdir extracted
+            ditto -x -k --norsrc "$archive" extracted
+            extracted_app="extracted/PureGamma-Harness-${RELEASE_VERSION}/PureGamma Harness.app"
+            codesign --verify --deep --strict "$extracted_app"
+            node scripts/verify-puregamma-bundled-plugins.mjs "$extracted_app/Contents/Resources/pg-harness"
+          fi
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ matrix.artifact }}
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Retain packaging diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: diagnostics-${{ matrix.platform }}-${{ matrix.arch }}
+          path: apps/desktop/.desktop-build/packaging-runs/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  publish:
+    name: Publish complete verified prerelease
+    needs: desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.0
+        with:
+          pattern: puregamma-*
+          path: release-assets
+          merge-multiple: true
+      - name: Assemble and publish the complete release
+        run: |
+          set -euo pipefail
+          tag="puregamma-harness-v${RELEASE_VERSION}"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          for asset in \
+            "release-assets/${tag}-windows-x64.exe" \
+            "release-assets/${tag}-macos-arm64.zip" \
+            "release-assets/${tag}-macos-x64.zip"; do
+            test -s "$asset"
+          done
+          git archive --format=zip --prefix="PureGamma-Harness-${RELEASE_VERSION}-source/" \
+            --output="release-assets/${tag}-source.zip" HEAD
+          node - <<'JS'
+          const fs = require('node:fs')
+          const crypto = require('node:crypto')
+          const inventory = JSON.parse(fs.readFileSync('pg-harness/bundled-plugins/inventory.json'))
+          for (const plugin of inventory.plugins) {
+            const path = 'pg-harness/bundled-plugins/' + plugin.archive
+            const digest = crypto.createHash('sha256').update(fs.readFileSync(path)).digest('hex')
+            if (digest !== plugin.sha256) throw Error('Bundled plugin archive integrity failed: ' + plugin.name)
+          }
+          const purge = inventory.plugins.find(plugin => plugin.name === 'dsh-purge')
+          if (purge) fs.copyFileSync('pg-harness/bundled-plugins/' + purge.archive, 'release-assets/' + purge.archive)
+          JS
+          (cd release-assets && sha256sum -- * > SHA256SUMS && sha256sum -c SHA256SUMS)
+          test -z "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[] | select(.ref == "refs/tags/'"$tag"'") | .object.sha')"
+          gh release create "$tag" --target "$SOURCE_SHA" --draft --prerelease --latest=false \
+            --title "PureGamma Harness v${RELEASE_VERSION}" \
+            --notes "Complete desktop prerelease for Apple Silicon, Intel Mac, and Windows x64. Built and runtime-verified from ${SOURCE_SHA}. macOS packages use ad-hoc signing and are not Apple-notarized. The Windows installer is unsigned. Verify every download with SHA256SUMS."
+          gh release upload "$tag" release-assets/*
+          test "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[] | select(.ref == "refs/tags/'"$tag"'") | .object.sha')" = "$SOURCE_SHA"
+          gh release edit "$tag" --verify-tag --draft=false --prerelease --latest=false
+          gh release view "$tag" --json url,tagName,isDraft,isPrerelease,assets
