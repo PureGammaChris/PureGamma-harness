@@ -26,16 +26,19 @@ jobs:
             runner: windows-2025
             platform: windows
             arch: x64
+            uname: x86_64
             artifact: puregamma-windows-x64
           - name: Apple Silicon macOS
             runner: macos-26
             platform: macos
             arch: arm64
+            uname: arm64
             artifact: puregamma-macos-arm64
           - name: Intel macOS
             runner: macos-15-intel
             platform: macos
             arch: x64
+            uname: x86_64
             artifact: puregamma-macos-x64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
@@ -60,7 +63,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           if test "${{ matrix.platform }}" = macos; then
-            test "$(uname -m)" = "${{ matrix.arch }}"
+            test "$(uname -m)" = "${{ matrix.uname }}"
           fi
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
