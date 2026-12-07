@@ -1,0 +1,41 @@
+name: Publish assembled PureGamma prerelease
+
+on:
+  push:
+    branches: ['build/puregamma-publish-0.2.3-alpha.2-pg.2']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_ID: '471963536'
+      TAG: puregamma-harness-v0.2.3-alpha.2-pg.2
+      SOURCE_SHA: f42fa65edd6410d9e454a787813ad3f688c62f39
+    steps:
+      - name: Validate and publish the assembled draft
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq .draft)" = true
+          test "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq .tag_name)" = "$TAG"
+          test "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq .target_commitish)" = "$SOURCE_SHA"
+          test "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '[.assets[] | select(.state == "uploaded")] | length')" = 6
+          for asset in \
+            SHA256SUMS \
+            dsh-purge-1.1.71-puregamma.4.tgz \
+            "${TAG}-source.zip" \
+            "${TAG}-macos-arm64.zip" \
+            "${TAG}-macos-x64.zip" \
+            "${TAG}-windows-x64.exe"; do
+            test "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '[.assets[] | select(.name == "'"$asset"'" and .state == "uploaded")] | length')" = 1
+          done
+          gh api --method PATCH "repos/$GH_REPO/releases/$RELEASE_ID" --input - <<'JSON'
+          {"draft":false,"prerelease":true,"make_latest":"false"}
+          JSON
+          test "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq .draft)" = false
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE_SHA"
+          gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '{html_url,tag_name,draft,prerelease,published_at,assets:[.assets[]|{name,size,digest,state}]}'
