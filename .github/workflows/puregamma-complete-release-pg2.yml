@@ -67,51 +67,67 @@ jobs:
           fi
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
-      - name: Verify plugin installation preserves user data
-        run: node --test pg-harness/install.test.mjs
-      - name: Build and verify packaged runtime
+      - name: Verify plugin installation preserves user data on Windows
+        if: matrix.platform == 'windows'
+        shell: pwsh
         run: |
-          if test "${{ matrix.platform }}" = windows; then
-            pnpm run package:desktop:win:x64:unsigned
-          elif test "${{ matrix.arch }}" = arm64; then
+          node --test pg-harness/install.test.mjs
+          exit $LASTEXITCODE
+      - name: Verify plugin installation preserves user data on macOS
+        if: matrix.platform == 'macos'
+        run: node --test pg-harness/install.test.mjs
+      - name: Build and verify packaged Windows runtime
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          pnpm run package:desktop:win:x64:unsigned
+          exit $LASTEXITCODE
+      - name: Build and verify packaged macOS runtime
+        if: matrix.platform == 'macos'
+        run: |
+          if test "${{ matrix.arch }}" = arm64; then
             pnpm run package:desktop:mac:arm64:unsigned --dir
           else
             pnpm run package:desktop:mac:x64:unsigned --dir
           fi
-      - name: Stage verified package
+      - name: Stage verified Windows installer
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path release-assets | Out-Null
+          $installers = @(Get-ChildItem apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/*.exe)
+          if ($installers.Count -ne 1) { throw 'Expected one verified EXE installer' }
+          Copy-Item -LiteralPath $installers[0].FullName -Destination "release-assets/puregamma-harness-v$env:RELEASE_VERSION-windows-x64.exe"
+          node scripts/verify-puregamma-bundled-plugins.mjs apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked/resources/pg-harness
+          exit $LASTEXITCODE
+      - name: Stage verified macOS archive
+        if: matrix.platform == 'macos'
         run: |
           mkdir -p release-assets
-          if test "${{ matrix.platform }}" = windows; then
-            mapfile -t installers < <(find apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts -maxdepth 1 -type f -name '*.exe')
-            test "${#installers[@]}" = 1
-            cp "${installers[0]}" "release-assets/puregamma-harness-v${RELEASE_VERSION}-windows-x64.exe"
-            node scripts/verify-puregamma-bundled-plugins.mjs apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked/resources/pg-harness
+          stage="stage/PureGamma-Harness-${RELEASE_VERSION}"
+          archive="release-assets/puregamma-harness-v${RELEASE_VERSION}-macos-${{ matrix.arch }}.zip"
+          if test "${{ matrix.arch }}" = arm64; then
+            source_app='apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts/mac-arm64/PureGamma Harness.app'
           else
-            stage="stage/PureGamma-Harness-${RELEASE_VERSION}"
-            archive="release-assets/puregamma-harness-v${RELEASE_VERSION}-macos-${{ matrix.arch }}.zip"
-            if test "${{ matrix.arch }}" = arm64; then
-              source_app='apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts/mac-arm64/PureGamma Harness.app'
-            else
-              source_app='apps/desktop/.desktop-build/targets/mac-x64/unsigned-artifacts/mac/PureGamma Harness.app'
-            fi
-            mkdir -p "$stage/bundled-plugins"
-            cp -R "$source_app" "$stage/"
-            cp 'pg-harness/Install PureGamma Harness.command' pg-harness/README.md pg-harness/README.zh.md "$stage/"
-            chmod +x "$stage/Install PureGamma Harness.command"
-            cp pg-harness/bundled-plugins/inventory.json "$stage/bundled-plugins/"
-            app="$stage/PureGamma Harness.app"
-            executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
-            test "$(lipo -archs "$app/Contents/MacOS/$executable")" = "${{ matrix.arch }}"
-            node scripts/verify-puregamma-bundled-plugins.mjs "$app/Contents/Resources/pg-harness"
-            codesign --verify --deep --strict "$app"
-            ditto -c -k --norsrc --keepParent "$stage" "$archive"
-            unzip -tq "$archive"
-            mkdir extracted
-            ditto -x -k --norsrc "$archive" extracted
-            extracted_app="extracted/PureGamma-Harness-${RELEASE_VERSION}/PureGamma Harness.app"
-            codesign --verify --deep --strict "$extracted_app"
-            node scripts/verify-puregamma-bundled-plugins.mjs "$extracted_app/Contents/Resources/pg-harness"
+            source_app='apps/desktop/.desktop-build/targets/mac-x64/unsigned-artifacts/mac/PureGamma Harness.app'
           fi
+          mkdir -p "$stage/bundled-plugins"
+          cp -R "$source_app" "$stage/"
+          cp 'pg-harness/Install PureGamma Harness.command' pg-harness/README.md pg-harness/README.zh.md "$stage/"
+          chmod +x "$stage/Install PureGamma Harness.command"
+          cp pg-harness/bundled-plugins/inventory.json "$stage/bundled-plugins/"
+          app="$stage/PureGamma Harness.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          test "$(lipo -archs "$app/Contents/MacOS/$executable")" = "${{ matrix.arch }}"
+          node scripts/verify-puregamma-bundled-plugins.mjs "$app/Contents/Resources/pg-harness"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --norsrc --keepParent "$stage" "$archive"
+          unzip -tq "$archive"
+          mkdir extracted
+          ditto -x -k --norsrc "$archive" extracted
+          extracted_app="extracted/PureGamma-Harness-${RELEASE_VERSION}/PureGamma Harness.app"
+          codesign --verify --deep --strict "$extracted_app"
+          node scripts/verify-puregamma-bundled-plugins.mjs "$extracted_app/Contents/Resources/pg-harness"
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: ${{ matrix.artifact }}
