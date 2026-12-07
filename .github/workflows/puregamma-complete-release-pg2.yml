@@ -9,7 +9,7 @@ permissions:
 
 concurrency:
   group: puregamma-complete-0.2.3-alpha.2-pg.2
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   SOURCE_SHA: f42fa65edd6410d9e454a787813ad3f688c62f39
