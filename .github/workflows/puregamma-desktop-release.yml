@@ -1,13 +1,16 @@
 name: PureGamma desktop release builds
 
 on:
+  push:
+    branches: [master]
+    paths: [pg-harness/VERSION]
   workflow_dispatch:
     inputs:
       version:
         description: Release version without the v prefix (tag puregamma-harness-v<version>)
         type: string
         required: true
-        default: 0.2.2-alpha.2-pg.2
+        default: 0.2.3-alpha.4-pg.1
       arm64_runner:
         description: GitHub-hosted Apple Silicon runner image for the arm64 build
         type: choice
@@ -18,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_VERSION: ${{ inputs.version || '0.2.2-alpha.2-pg.2' }}
+  RELEASE_VERSION: ${{ inputs.version || '0.2.3-alpha.4-pg.1' }}
 
 concurrency:
   group: puregamma-desktop-release-${{ github.ref }}-${{ inputs.arm64_runner || 'macos-15' }}
@@ -215,3 +218,60 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
+
+  publish:
+    if: github.event_name == 'push' && github.repository == 'PureGammaChris/PureGamma-harness'
+    needs: [windows, mac-arm64, mac-x64]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_RUN: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version against the release marker
+        run: |
+          test "$(cat pg-harness/VERSION)" = "$RELEASE_VERSION"
+          echo "RELEASE_TAG=puregamma-harness-v$RELEASE_VERSION" >> "$GITHUB_ENV"
+      - name: Retrieve verified native artifacts
+        run: |
+          gh run download "$BUILD_RUN" --name puregamma-windows-x64 --dir release-assets/windows
+          gh run download "$BUILD_RUN" --name puregamma-macos-arm64 --dir release-assets/mac-arm64
+          gh run download "$BUILD_RUN" --name puregamma-macos-x64 --dir release-assets/mac-x64
+          for asset in \
+            "release-assets/windows/puregamma-harness-v$RELEASE_VERSION-windows-x64.exe" \
+            "release-assets/mac-arm64/puregamma-harness-v$RELEASE_VERSION-macos-arm64.zip" \
+            "release-assets/mac-x64/puregamma-harness-v$RELEASE_VERSION-macos-x64.zip"; do
+            test -s "$asset" || { echo "Missing build artifact $asset" >&2; exit 1; }
+          done
+      - name: Archive the exact release source and all bundled plugin code
+        run: |
+          git archive --format=zip --prefix="PureGamma-Harness-$RELEASE_VERSION-source/" --output="release-assets/puregamma-harness-v$RELEASE_VERSION-source.zip" HEAD
+          node - <<'JS'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const inventory = JSON.parse(fs.readFileSync('pg-harness/bundled-plugins/inventory.json'));
+          for (const p of inventory.plugins) {
+            if (crypto.createHash('sha256').update(fs.readFileSync('pg-harness/bundled-plugins/' + p.archive)).digest('hex') !== p.sha256) throw Error('Plugin archive integrity failed');
+          }
+          const purge = inventory.bundles.includes('dsh-purge') && inventory.plugins.find(p => p.name === 'dsh-purge');
+          fs.appendFileSync(process.env.GITHUB_ENV, 'PURGE_ARCHIVE=' + (purge ? purge.archive : '') + '\n');
+          JS
+      - name: Collect release assets and checksums
+        run: |
+          mkdir -p publish
+          cp release-assets/windows/*.exe release-assets/mac-arm64/*.zip release-assets/mac-x64/*.zip \
+            "release-assets/puregamma-harness-v$RELEASE_VERSION-source.zip" publish/
+          if [ -n "$PURGE_ARCHIVE" ]; then cp "pg-harness/bundled-plugins/$PURGE_ARCHIVE" publish/; fi
+          (cd publish && sha256sum -- * > ../SHA256SUMS)
+          mv SHA256SUMS publish/
+          cat publish/SHA256SUMS
+      - name: Create and publish the verified prerelease
+        run: |
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --draft --prerelease --title "PureGamma Harness v$RELEASE_VERSION" --notes "Based on DeepSeek Harness 0.2.3-alpha.4. Includes Windows x64, Apple Silicon and Intel macOS builds. Verify downloads using SHA256SUMS." publish/*
+          gh release edit "$RELEASE_TAG" --draft=false
