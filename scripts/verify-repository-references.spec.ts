@@ -74,6 +74,27 @@ describe('unique object-name prefix search', () => {
 
 describe('maintained repository reference policy', () => {
   const numericCommit = String(6_344_383)
+  const releaseMarker = 'pg-harness/VERSION'
+  const upstreamRevision = '1a2b3c4d5e'.repeat(4)
+  const releaseVersion = '0.2.3-alpha.4-pg.1'
+  const releaseMetadata = `${releaseVersion}\nupstream=${upstreamRevision}`
+
+  it.each(['\n', '\r\n'])('permits the full upstream release revision with %j line endings', (lineEnding) => {
+    const source = releaseMetadata.replaceAll('\n', lineEnding) + lineEnding
+    expect(findRepositoryReferences(releaseMarker, source, new Set([upstreamRevision]))).toEqual([])
+  })
+
+  it.each([
+    ['another file', 'docs/reference.md', releaseMetadata, 2],
+    ['another line', releaseMarker, `${releaseMetadata}\nupstream=${upstreamRevision}`, 3],
+    ['an unlabeled revision', releaseMarker, `${releaseVersion}\n${upstreamRevision}`, 2],
+    ['an abbreviated revision', releaseMarker, `${releaseVersion}\nupstream=${upstreamRevision.slice(0, 12)}`, 2],
+    ['an uppercase revision', releaseMarker, `${releaseVersion}\nupstream=${upstreamRevision.toUpperCase()}`, 2],
+    ['a comment on the marker', releaseMarker, `${releaseMetadata} # source`, 2],
+  ] as const)('rejects the upstream commit in %s', (_scenario, file, source, line) => {
+    const revisions = new Set([upstreamRevision, upstreamRevision.slice(0, 12)])
+    expect(findRepositoryReferences(file, source, revisions)).toEqual([{ file, line, kind: 'commit-hash' }])
+  })
 
   it.each([
     ['uv.lock', `artifact = { size = ${numericCommit} }`],

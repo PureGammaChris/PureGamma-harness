@@ -39,6 +39,7 @@ function isMaintained(file: string): boolean {
  * @param commits - Lowercase, unambiguous full or abbreviated commit identifiers.
  * @returns One finding per line and reference kind; digests and other Git object types are accepted.
  * Decimal-only tokens are ignored, including actual commit identifiers.
+ * The second line of pg-harness/VERSION may hold the full upstream release revision.
  */
 export function findRepositoryReferences(
   file: string,
@@ -51,6 +52,7 @@ export function findRepositoryReferences(
     if (organizationUrl.test(canonicalReferenceText(line).replace(kitRepositoryUrl, ''))) {
       references.push({ file, line: index + 1, kind: 'organization-url' })
     }
+    if (file === 'pg-harness/VERSION' && index === 1 && /^upstream=[0-9a-f]{40}\r?$/.test(line)) continue
     if ([...line.matchAll(commitCandidate)].some(match => commits.has(match[0].toLowerCase()))) {
       references.push({ file, line: index + 1, kind: 'commit-hash' })
     }
