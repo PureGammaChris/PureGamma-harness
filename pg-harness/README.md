@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Install the release for your computer, add the bundled plugin capabilities, and continue using your existing local Harness data. This source builds PureGamma Harness with upstream engine `0.2.3-alpha.2`.
+Install the release for your computer, add the bundled plugin capabilities, and continue using your existing local Harness data. The desktop version and upstream revision are recorded in [VERSION](VERSION).
 
 <a id="installation"></a>
 
@@ -76,7 +76,7 @@ Use Node.js 24.22.3 or newer in the 24.x line, the pnpm version in `package.json
 | Apple Silicon Mac | `pnpm run package:desktop:mac:arm64:unsigned --dir` |
 | Windows x64 | `pnpm run package:desktop:win:x64:unsigned` |
 
-The manual [release build workflow](../.github/workflows/puregamma-desktop-release.yml) builds Windows and Apple Silicon on separate native runners. The source archive comes from the release commit. Run `node --test pg-harness/install.test.mjs pg-harness/plugin-patches/bundled-compat.test.mjs pg-harness/plugin-patches/univer-office/preview.test.mjs pg-harness/plugins/dsh-codex-cli-models/plugin.test.mjs pg-harness/plugins/dsh-task-completion-chime/plugin.test.mjs` for profile preservation and office preview regressions. The preview fixture exercises the shipped client with real React and includes the unpatched client's missing-preview case. The owning client and desktop tests cover the brand and packaging contracts.
+The [desktop release workflow](../.github/workflows/puregamma-desktop-release.yml) builds Windows x64, Apple Silicon, and Intel macOS on separate native runners. Builds use the first line of `VERSION` for artifact names. Manual builds can supply a different version label. The source archive comes from the release commit. Run `node --test pg-harness/install.test.mjs pg-harness/plugin-patches/bundled-compat.test.mjs pg-harness/plugin-patches/univer-office/preview.test.mjs pg-harness/plugins/dsh-codex-cli-models/plugin.test.mjs pg-harness/plugins/dsh-task-completion-chime/plugin.test.mjs` for profile preservation and office preview regressions. The preview fixture exercises the shipped client with real React and includes the unpatched client's missing-preview case. The owning client and desktop tests cover the brand and packaging contracts.
 
 The app carries this directory in its resources. The Windows helper and Mac command use the bundled runtime to run `install.mjs`; optional plugins are added to the reserved desktop profile. The upstream MIT license and third-party notices apply, and the pixel font licenses are included under `licenses`.
 

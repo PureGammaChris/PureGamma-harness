@@ -7,10 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version without the v prefix (tag puregamma-harness-v<version>)
+        description: Manual build version without the v prefix (defaults to pg-harness/VERSION)
         type: string
-        required: true
-        default: 0.2.3-alpha.4-pg.1
+        required: false
       arm64_runner:
         description: GitHub-hosted Apple Silicon runner image for the arm64 build
         type: choice
@@ -20,16 +19,34 @@ on:
 permissions:
   contents: read
 
-env:
-  RELEASE_VERSION: ${{ inputs.version || '0.2.3-alpha.4-pg.1' }}
-
 concurrency:
   group: puregamma-desktop-release-${{ github.ref }}-${{ inputs.arm64_runner || 'macos-15' }}
   cancel-in-progress: false
 
 jobs:
+  prepare:
+    name: Resolve desktop build version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read version from the release marker
+        id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          version="${REQUESTED_VERSION:-$(head -n 1 pg-harness/VERSION)}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo 'Desktop build version must be a version without a leading v' >&2
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
   windows:
     name: Windows x64 EXE
+    needs: prepare
     runs-on: windows-2025
     timeout-minutes: 120
     defaults:
@@ -37,6 +54,7 @@ jobs:
         shell: pwsh
     env:
       DSH_TELEMETRY_DISABLED: '1'
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -88,10 +106,12 @@ jobs:
           retention-days: 14
   mac-arm64:
     name: Apple Silicon macOS
+    needs: prepare
     runs-on: ${{ inputs.arm64_runner || 'macos-15' }}
     timeout-minutes: 120
     env:
       DSH_TELEMETRY_DISABLED: '1'
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -154,10 +174,12 @@ jobs:
           retention-days: 14
   mac-x64:
     name: Intel macOS
+    needs: prepare
     runs-on: macos-15-intel
     timeout-minutes: 120
     env:
       DSH_TELEMETRY_DISABLED: '1'
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -221,12 +243,13 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.repository == 'PureGammaChris/PureGamma-harness'
-    needs: [windows, mac-arm64, mac-x64]
+    needs: [prepare, windows, mac-arm64, mac-x64]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       actions: read
     env:
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       BUILD_RUN: ${{ github.run_id }}
@@ -274,5 +297,6 @@ jobs:
           cat publish/SHA256SUMS
       - name: Create and publish the verified prerelease
         run: |
-          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --draft --prerelease --title "PureGamma Harness v$RELEASE_VERSION" --notes "Based on DeepSeek Harness 0.2.3-alpha.4. Includes Windows x64, Apple Silicon and Intel macOS builds. Verify downloads using SHA256SUMS." publish/*
+          engine_version="$(node -p 'require("./package.json").version')"
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --draft --prerelease --title "PureGamma Harness v$RELEASE_VERSION" --notes "Based on DeepSeek Harness $engine_version. Includes Windows x64, Apple Silicon and Intel macOS builds. Verify downloads using SHA256SUMS." publish/*
           gh release edit "$RELEASE_TAG" --draft=false
