@@ -12,7 +12,7 @@ test('composer plus menu owns its button, inserts reviewed context, and cleans u
  for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,IS_REACT_ACT_ENVIRONMENT:true})){
   previous.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{value,configurable:true,writable:true})
  }
- const {createRoot}=requireUi('react-dom/client'), {Simulate}=requireUi('react-dom/test-utils')
+ const {createRoot}=requireUi('react-dom/client')
  let component,face,draft='',fileCalls=0,unloaded=false
  const effects=[]
  const root=createRoot(dom.window.document.querySelector('#seat'))
@@ -34,8 +34,13 @@ test('composer plus menu owns its button, inserts reviewed context, and cleans u
   await click(item('files'));assert.equal(fileCalls,1);assert.equal(dom.window.document.querySelector('[role=menu]'),null)
   await open();await click(item('skills'));await click(item('review'));assert.equal(draft,'/review ')
   await open();await click(item('github'))
-  await React.act(async()=>Simulate.change(dom.window.document.querySelector('input[aria-label="GitHub URL"]'),{target:{value:'https://github.com/owner/repo'}}))
-  await React.act(async()=>Simulate.submit(dom.window.document.querySelector('.pg-composer-menu form')))
+  const linkInput = dom.window.document.querySelector('input[aria-label="GitHub URL"]')
+  const setValue = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+  await React.act(async () => {
+   setValue.call(linkInput, 'https://github.com/owner/repo')
+   linkInput.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true }))
+  })
+  await click(linkInput.form.querySelector('button[type="submit"]'))
   assert.match(draft,/https:\/\/github.com\/owner\/repo/)
   await open();await click(item('design'));await click(item('ui'));assert.match(draft,/单色矢量图标/)
   await open();await click(item('search'));assert.match(draft,/网页搜索工具/)
