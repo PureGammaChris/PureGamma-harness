@@ -241,9 +241,9 @@ describe('web e2e: long Chat interaction contract', () => {
       { timeout: 5_000 },
     ).toBe(1)
 
-    // The rail stays available on a tablet-width viewport.
+    // A narrow Chat container leaves no room for the rail beside the transcript.
     await page.setViewportSize({ width: 800, height: 900 })
-    await turnNavigation.waitFor({ state: 'visible', timeout: 5_000 })
+    await turnNavigation.waitFor({ state: 'hidden', timeout: 5_000 })
     await page.setViewportSize({ width: 1_680, height: 900 })
     await turnNavigation.waitFor({ state: 'visible', timeout: 5_000 })
 
