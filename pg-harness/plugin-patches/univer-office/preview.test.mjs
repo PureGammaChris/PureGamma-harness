@@ -11,6 +11,7 @@ import { installUniverPreviewBridge, patchUniverClient } from './patch.mjs'
 
 const repoRequire = createRequire(new URL('../../../apps/web/package.json', import.meta.url))
 const React = repoRequire('react')
+const ReactDOM = repoRequire('react-dom')
 const jsx = repoRequire('react/jsx-runtime')
 const rootRequire = createRequire(new URL('../../../package.json', import.meta.url))
 const { JSDOM } = rootRequire('jsdom')
@@ -31,6 +32,7 @@ function load(source, environment = {}) {
   const window = environment.window ?? {}
   window.__ModuleLoader__ = { load: ({ factory }) => { result = factory(spec => {
     if (spec === 'react') return React
+    if (spec === 'react-dom') return ReactDOM
     if (spec === 'react/jsx-runtime') return jsx
     throw new Error('Unexpected client dependency: ' + spec)
   }) } }
@@ -69,17 +71,27 @@ test('compatibility installation backs up the exact client and preserves custom 
   const home = mkdtempSync(join(tmpdir(), 'pg-office-patch-'))
   try {
     const root = join(home, 'profile', 'node_modules', 'dsh-univer-office')
+    const clientPath = join(root, 'lib', 'client.js')
     mkdirSync(join(root, 'lib'), { recursive: true })
     writeFileSync(join(root, 'package.json'), '{"version":"0.3.7"}')
-    writeFileSync(join(root, 'lib', 'client.js'), original)
+    writeFileSync(clientPath, original)
     const backup = join(home, 'backup')
     assert.equal(installUniverPreviewBridge(join(home, 'profile'), backup), true)
     assert.equal(readFileSync(join(backup, 'dsh-univer-office-client.js'), 'utf8'), original)
     assert.equal(installUniverPreviewBridge(join(home, 'profile'), backup), false)
+    const legacyBridge = fixed.replace('var import_react_dom = __toESM(require("react-dom"), 1);',
+      'var import_react_dom = __toESM(require_react_dom(), 1);')
+    assert.notEqual(legacyBridge, fixed)
+    writeFileSync(clientPath, legacyBridge)
+    const upgradeBackup = join(home, 'upgrade-backup')
+    assert.equal(installUniverPreviewBridge(join(home, 'profile'), upgradeBackup), true)
+    assert.equal(readFileSync(clientPath, 'utf8'), fixed)
+    assert.equal(readFileSync(join(upgradeBackup, 'dsh-univer-office-client.js'), 'utf8'), legacyBridge)
+    assert.equal(installUniverPreviewBridge(join(home, 'profile'), upgradeBackup), false)
     writeFileSync(join(root, 'package.json'), '{"version":"0.3.8"}')
-    writeFileSync(join(root, 'lib', 'client.js'), 'custom client')
+    writeFileSync(clientPath, 'custom client')
     assert.equal(installUniverPreviewBridge(join(home, 'profile'), backup), false)
-    assert.equal(readFileSync(join(root, 'lib', 'client.js'), 'utf8'), 'custom client')
+    assert.equal(readFileSync(clientPath, 'utf8'), 'custom client')
     assert.throws(() => patchUniverClient('unknown client'), /Unrecognized/)
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
@@ -113,15 +125,20 @@ test('PTC notifications restore conversation cards and floating previews with st
     const props = { sessionId: 'fixture-session', session: { running: true }, turn: { turn: 1, data: new Map() }, preferences: prefs, useChat: select => select(chat), useSessions: select => select({ byId: { 'fixture-session': { cwd: '/workspace' } } }), t: key => key, getViewerLocale: () => 'en-US' }
     const render = client => React.createElement(React.Fragment, null, React.createElement(client.PreviewCard, props), React.createElement(client.UniverDock, props))
     const environment = { window: dom.window, document: dom.window.document, navigator: dom.window.navigator, fetch, setTimeout, clearTimeout, URL }
-    const oldClient = load(original, environment)
-    await React.act(async () => root.render(render(oldClient)))
-    tools = [{ root: parent([settled('univer_worktree', 'create', 1, { action: 'create', worktreeId: 'wt' })]) }]
-    await React.act(async () => { for (const notify of listeners) notify() })
-    assert.equal(dom.window.document.querySelectorAll('.uvf_panel, .uvf_win').length, 0, 'negative control: upstream 0.3.7 misses PTC')
+    const worktreeTools = [{ root: parent([settled('univer_worktree', 'create', 1, { action: 'create', worktreeId: 'wt' })]) }]
+    if (React.version.startsWith('18.')) {
+      const oldClient = load(original, environment)
+      await React.act(async () => root.render(render(oldClient)))
+      tools = worktreeTools
+      await React.act(async () => { for (const notify of listeners) notify() })
+      assert.equal(dom.window.document.querySelectorAll('.uvf_panel, .uvf_win').length, 0, 'upstream 0.3.7 misses PTC')
+    } else {
+      assert.throws(() => load(original, environment), /ReactCurrentDispatcher/u)
+    }
     tools = []
     const client = load(fixed, environment)
     await React.act(async () => root.render(render(client)))
-    tools = [{ root: parent([settled('univer_worktree', 'create', 1, { action: 'create', worktreeId: 'wt' })]) }]
+    tools = worktreeTools
     await React.act(async () => { for (const notify of listeners) notify() })
     assert.equal(dom.window.document.querySelectorAll('.uvf_panel').length, 1)
     assert.equal(dom.window.document.querySelectorAll('.uvf_win').length, 1)

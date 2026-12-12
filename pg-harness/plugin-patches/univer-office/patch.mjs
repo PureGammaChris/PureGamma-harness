@@ -4,10 +4,13 @@ import { join } from 'node:path'
 
 const upstreamClientSha256 = 'e607e231178e0e31b5964d875b19bd63a551ec5230c09948658f4a71709055fd'
 const marker = '// PureGamma Univer PTC preview bridge v1'
+const embeddedReactDom = '    var import_react_dom = __toESM(require_react_dom(), 1);'
+const hostReactDom = '    var import_react_dom = __toESM(require("react-dom"), 1);'
 
 /** Patch the exact shipped 0.3.7 client; an unknown or newer build stays untouched. */
 export function patchUniverClient(source) {
-  if (source.includes(marker)) return source
+  // Earlier preview bridges still used the bundled React DOM 18 with the host's React.
+  if (source.includes(marker)) return source.replace(embeddedReactDom, hostReactDom)
   if (createHash('sha256').update(source).digest('hex') !== upstreamClientSha256) {
     throw new Error('Unrecognized Univer 0.3.7 client; refusing to overwrite it.')
   }
@@ -15,6 +18,7 @@ export function patchUniverClient(source) {
     if (!source.includes(before)) throw new Error('Univer preview patch anchor missing: ' + before.slice(0, 60))
     source = source.replace(before, after)
   }
+  replace(embeddedReactDom, hostReactDom)
   const bridge = readFileSync(new URL('./preview-bridge.mjs', import.meta.url), 'utf8').replaceAll('export function ', 'function ')
   replace('    // src/client/components/preview-card.tsx', `    ${marker}\n${bridge}\n    function projectChatTools(tools) {\n      return projectUniverToolRoots(tools.map(data => data.root), { addCall, applyResult });\n    }\n\n    // src/client/components/preview-card.tsx`)
   replace('      const matched = selectUniverTurn(props);\n      const timeline = props.useChat((snapshot) => snapshot.timeline);', `      const timeline = props.useChat((snapshot) => snapshot.timeline);\n      const nodes = props.useChat((snapshot) => snapshot.nodes);\n      const tools = useUniverTurnTools(React4, nodes, props.turn.turn);\n      const files = React4.useMemo(() => projectChatTools(tools), [tools]);\n      const matched = files.length === 0 ? null : { turn: props.turn.turn, files };`)
