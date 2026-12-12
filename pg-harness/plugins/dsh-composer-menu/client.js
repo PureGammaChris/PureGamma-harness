@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({ id: 'dsh-composer-menu', factory: require => {
   const paths = { files: 'M8 12.5 15.5 5a4 4 0 0 1 5.5 5.8L10.5 21A6 6 0 0 1 2 12.5L12.5 2', projects: 'M3 7h18l-2 14H5L3 7ZM7 3h10M2 7h20', github: 'M9 19c-4 1-4-2-6-2m12 5v-4c0-1 .2-2-1-3 4 0 7-2 7-6 0-2-1-3-2-4 0-1 0-2-.3-3-2 0-4 1-5 2-2-.5-4-.5-6 0-1-1-3-2-5-2-.4 1-.4 2-.3 3-1 1-2 2-2 4 0 4 3 6 7 6-1 1-1 2-1 3v4', skills: 'M6 3h14v18H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm0 0v18M9 8l2-2 2 2 2-2 2 2', connectors: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7M17.5 13.5v7', design: 'M21 12A9 9 0 1 0 12 21c3 0 1-4 4-4s5-2 5-5ZM7 8h.01M12 5h.01M17 9h.01M6 13h.01', plugins: 'm8 3-4 4 13 13 4-4M5 8l-3 3 4 4M10 3l4 4M9 14l-6 7M15 4l4-4', search: 'M3 12h18M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0c5 5 5 13 0 18-5-5-5-13 0-18Z', arrow: 'm9 5 7 7-7 7', back: 'm15 5-7 7 7 7', check: 'm4 12 5 5L21 5' }
   const icon = name => h('svg', { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: paths[name] || paths.plugins }))
   function ComposerMenu(props) {
-    const { t, menuActions } = props
+    const { t, menuActions, sessionId } = props
     const draft = props.useInput(value => value?.draft ?? '')
     const workspaces = props.useWorkspaces(value => value?.items ?? [])
     const marker = React.useRef(null), menu = React.useRef(null), plus = React.useRef(null), span = React.useRef(null)
@@ -76,7 +76,21 @@ window.__ModuleLoader__.load({ id: 'dsh-composer-menu', factory: require => {
     let body
     if (!page) body = [row('files', t('files'), () => { marker.current.closest('[data-composer-card]').querySelector('input[type=file]')?.click(); close() }), row('projects', t('projects'), () => selectPage('projects'), true), row('github', t('github'), () => selectPage('github')), h('hr', { key: 'a' }), ...['skills', 'connectors', 'design', 'plugins'].map(id => row(id, t(id), () => selectPage(id), true)), h('hr', { key: 'b' }), row('search', t('search'), () => { if (!draft.includes(t('searchText'))) insert((draft ? '\n\n' : '') + t('searchText')); else close() }, false, draft.includes(t('searchText')), t('searchHint'))]
     else if (page === 'github') body = [h('p', { key: 'hint' }, t('repoHint')), h('form', { key: 'form', onSubmit: event => { event.preventDefault(); try { const url = new URL(query); if (url.protocol !== 'https:' || url.hostname !== 'github.com' || url.pathname.split('/').filter(Boolean).length < 2 || url.username || url.password) throw new Error(); insert((draft ? '\n\n' : '') + url.href) } catch { setError(t('invalid')) } } }, h('input', { 'aria-label': 'GitHub URL', placeholder: 'https://github.com/owner/repository', value: query, onChange: event => setQuery(event.target.value), autoFocus: true }), h('button', { type: 'submit', className: 'pg-composer-menu-row' }, t('add')))]
-    else if (page === 'projects') body = [h('p', { key: 'hint' }, t('workspaceHint')), ...workspaces.map(workspace => row(workspace.workspaceId, workspace.title || workspace.path || workspace.cwd || workspace.workspaceId, () => { close(); menuActions.project(workspace.workspaceId, draft) })), row('folder', t('chooseFolder'), async () => { try { await menuActions.folder(draft); close() } catch (cause) { setError(cause.message) } })]
+    else if (page === 'projects') body = [
+      h('p', { key: 'hint' }, t('workspaceHint')),
+      ...workspaces.map(workspace => row(workspace.workspaceId, workspace.title || workspace.path || workspace.cwd || workspace.workspaceId, () => {
+        close()
+        menuActions.project(workspace.workspaceId, draft, sessionId)
+      })),
+      row('folder', t('chooseFolder'), async () => {
+        try {
+          await menuActions.folder(draft, sessionId)
+          close()
+        } catch (cause) {
+          setError(cause.message)
+        }
+      }),
+    ]
     else if (page === 'design') body = ['ui', 'components', 'brand'].map(id => row(id, t(id), () => insert((draft ? '\n\n' : '') + t(id + 'Text'))))
     else body = [
       h('input', { key: 'query', 'aria-label': t('find'), placeholder: t('find'), value: query, onChange: event => setQuery(event.target.value) }),
@@ -92,11 +106,18 @@ window.__ModuleLoader__.load({ id: 'dsh-composer-menu', factory: require => {
     ctx.effect(() => {
       const style = document.createElement('style'); style.textContent = '.pg-composer-menu{position:fixed;z-index:10000;box-sizing:border-box;width:320px;max-width:calc(100vw - 24px);overflow:auto;padding:7px;border:1px solid var(--pg-line,#444);border-radius:18px;background:var(--pg-surface,var(--dsw-alias-bg-layer-2,#242424));color:var(--pg-ink,var(--dsw-alias-label-primary,#eee));box-shadow:0 12px 36px #0004;font:15px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}.pg-composer-menu-row,.pg-composer-menu-back{box-sizing:border-box;display:flex;align-items:center;gap:13px;width:100%;padding:12px 13px;border:0;border-radius:11px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}.pg-composer-menu-row:hover,.pg-composer-menu-row:focus-visible,.pg-composer-menu-back:hover{background:var(--pg-hover,#ffffff0b);outline:none}.pg-composer-menu-row svg{flex:none}.pg-composer-menu-label{flex:1;min-width:0;overflow-wrap:anywhere}.pg-composer-menu-label small{display:block;font-size:11px;opacity:.6;margin-top:3px}.pg-composer-menu hr{margin:6px 13px;border:0;border-top:1px solid var(--pg-line,#444)}.pg-composer-menu p{padding:5px 13px;font-size:12px;opacity:.7}.pg-composer-menu input{box-sizing:border-box;width:calc(100% - 16px);margin:5px 8px;padding:10px;border:1px solid var(--pg-line,#444);border-radius:9px;background:transparent;color:inherit;font:inherit}.pg-composer-menu-back{font-size:13px;opacity:.75;border-bottom:1px solid var(--pg-line,#444);border-radius:0}'; document.head.append(style); return () => style.remove()
     }, 'composer-menu: monochrome styles')
+    const openProject = (workspaceId, prompt, draftSourceSessionId) =>
+      ctx.uiWorkspace.startSession(workspaceId, { prompt, whenDraftExists: 'append', draftSourceSessionId })
     const menuActions = {
       skills: sessionId => ctx.remote.skills.list({ sessionId }), plugins: () => ctx.remote.pluginManager.listBundles(),
       plugin: name => ctx.get('pluginNavigation')?.openBundle(name), manage: () => ctx.layout.selectPanel('plugins'),
-      project: (id, prompt) => ctx.uiWorkspace.startSession(id, { prompt }),
-      folder: async prompt => { const path = await ctx.uiWorkspace.pickDirectory(); if (path) { const workspace = await ctx.workspaces.create({ path }); ctx.uiWorkspace.startSession(workspace.workspaceId, { prompt }) } },
+      project: openProject,
+      async folder(prompt, draftSourceSessionId) {
+        const path = await ctx.uiWorkspace.pickDirectory()
+        if (!path) return
+        const workspace = await ctx.workspaces.create({ path })
+        openProject(workspace.workspaceId, prompt, draftSourceSessionId)
+      },
     }
     ctx.slots.inject('conversation.input.left', () => ctx.slots.register({ name: 'conversation.input.left', id: 'pg-composer-menu', order: -100, locale: NS, inject: () => ({ menuActions }) }, ComposerMenu))
   } }

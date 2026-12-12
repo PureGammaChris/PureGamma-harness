@@ -1074,6 +1074,33 @@ describe('UiWorkspaceService', () => {
       expect(b.notify).not.toHaveBeenCalled()
     })
 
+    it.each([
+      { name: 'the source blank', target: sid('source'), append: false },
+      { name: 'a different blank', target: sid('other'), append: true },
+    ])('routes copied text correctly when opening $name', async ({ target, append }) => {
+      const source = summary('source', { blank: true, cwd: '/w/a' })
+      const destination = summary(target, { blank: true, cwd: '/w/a' })
+      const b = bench({
+        sessions: sessionState(append ? [destination, source] : [source]),
+        workspaces: workspaceState([workspace('a', append ? [target, source.id] : [source.id])]),
+      })
+      const opening = vi.spyOn(b.uiWorkspace, 'openWorkspace')
+      b.uiWorkspace.openSession(source.id)
+      const draft = { prompt: 'Continue with this draft', whenDraftExists: 'append' } as const
+      const options = { ...draft, draftSourceSessionId: source.id }
+
+      b.uiWorkspace.startSession(wid('a'), options)
+      await lastOpening(opening)
+
+      expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('a'), sessionId: target })
+      const retained = b.sessions.retained[1]!
+      expect(retained.reference.sessionId).toBe(target)
+      expect(retained.release).not.toHaveBeenCalled()
+      if (append) expect(b.requestDraftInitialization).toHaveBeenCalledExactlyOnceWith(retained.reference.binding, draft)
+      else expect(b.requestDraftInitialization).not.toHaveBeenCalled()
+      expect(b.notify).not.toHaveBeenCalled()
+    })
+
     it.each<DraftInitializationOptions | undefined>([
       undefined, {}, { clearPreviousDraft: false }, { whenDraftExists: 'append' }, { clearPreviousDraft: true, whenDraftExists: 'keep' },
     ])('does not invoke the draft API for options that cannot change text %j', async (options) => {

@@ -19,11 +19,45 @@ test('composer plus menu owns its button, inserts reviewed context, and cleans u
  try{
   const skillResponse = { ok: true, value: { skills: [{ name: 'review', description: 'Review code' }] } }
   let listSkills = async () => skillResponse
-  const ctx={locale:{register(_ns,dictionaries){face=dictionaries.zh;return()=>{}}},effect(fn){effects.push(fn())},slots:{inject(_key,fn){fn()},register(options,view){component=view;face={...face,...options.inject()}}},remote:{skills:{list:()=>listSkills()},pluginManager:{listBundles:async()=>({ok:true,value:[{name:'dsh-sentinelx',installed:true,version:'1.0'}]})}},layout:{selectPanel(){}},uiWorkspace:{startSession(){}},get(){return{openBundle(){}}}}
+  const project = { workspaceId: 'project', title: 'Project' }
+  const sourceSessionId = 'source'
+  const folderPath = '/projects/example'
+  const openedProjects = []
+  const ctx = {
+   locale: { register(_namespace, dictionaries) { face = dictionaries.zh; return () => {} } },
+   effect(fn) { effects.push(fn()) },
+   slots: {
+    inject(_key, fn) { fn() },
+    register(options, view) { component = view; face = { ...face, ...options.inject() } },
+   },
+   remote: {
+    skills: { list: () => listSkills() },
+    pluginManager: { listBundles: async () => ({ ok: true, value: [{ name: 'dsh-sentinelx', installed: true, version: '1.0' }] }) },
+   },
+   layout: { selectPanel() {} },
+   get() { return { openBundle() {} } },
+   uiWorkspace: {
+    startSession(id, options) { openedProjects.push({ id, ...options }) },
+    pickDirectory: async () => folderPath,
+   },
+   workspaces: {
+    async create({ path }) {
+     assert.equal(path, folderPath)
+     return { workspaceId: 'folder-project' }
+    },
+   },
+  }
   dom.window.__ModuleLoader__={load(module){const plugin=module.factory(name=>name==='react'?React:requireUi(name));assert.ok(plugin.inject.includes('remote.skills'));assert.ok(plugin.inject.includes('remote.pluginManager'));plugin.apply(ctx)}}
   dom.window.eval(readFileSync(new URL('./client.js',import.meta.url),'utf8'))
   const actions={captureInsertion:()=>({revision:1}),insertText(text){draft+=text;return true}}
-  await React.act(async()=>root.render(React.createElement(component,{sessionId:'test',t:key=>face[key],menuActions:face.menuActions,useInput:fn=>fn({draft}),useWorkspaces:fn=>fn({items:[]}),inputActions:actions})))
+  await React.act(async () => root.render(React.createElement(component, {
+   sessionId: sourceSessionId,
+   t: key => face[key],
+   menuActions: face.menuActions,
+   useInput: fn => fn({ draft }),
+   useWorkspaces: fn => fn({ items: [project] }),
+   inputActions: actions,
+  })))
   const plus=dom.window.document.querySelector('button[aria-haspopup]')
   const click=async element=>React.act(async()=>element.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true})))
   const item=id=>dom.window.document.querySelector(`[data-pg-menu-action="${id}"]`)
@@ -69,6 +103,18 @@ test('composer plus menu owns its button, inserts reviewed context, and cleans u
     await open()
    }
   })
+  for (const [choice, target] of [[project.workspaceId, project.workspaceId], ['folder', 'folder-project']]) {
+   await t.test(`${choice} adds the draft while preserving the target's existing content`, async () => {
+    draft = 'Continue with this draft'
+    await open()
+    await click(item('projects'))
+    await click(item(choice))
+    assert.deepEqual(openedProjects.pop(), {
+     id: target, prompt: draft, whenDraftExists: 'append', draftSourceSessionId: sourceSessionId,
+    })
+    assert.equal(dom.window.document.querySelector('[role=menu]'), null)
+   })
+  }
   await t.test('unloading an open menu restores the native button attributes', async () => {
    await open()
    assert.equal(plus.getAttribute('aria-expanded'), 'true')

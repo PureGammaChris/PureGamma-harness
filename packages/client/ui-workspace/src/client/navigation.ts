@@ -36,6 +36,8 @@ interface MainSelection {
 export interface StartSessionOptions extends DraftInitializationOptions {
   /** Agent preset the Session runs; the Host default when omitted. */
   readonly agentPreset?: string
+  /** Leave the draft alone if the selected Session is where the prompt came from. */
+  readonly draftSourceSessionId?: SessionId
 }
 
 /** Workspace archive and directory operations consumed by Client UI domains. */
@@ -89,6 +91,7 @@ export interface UiWorkspace {
    * @param workspaceId - explicit target; absent inherits the current or most recent Workspace.
    * @param options - initial content, the blank's preset, and `whenDraftExists`, which decides
    * whether existing text or attachments are kept, replaced, or followed by the prompt.
+   * `draftSourceSessionId` skips preparation if the selected blank already owns the prompt.
    */
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void
   /**
@@ -371,7 +374,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }
 
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void {
-    const { agentPreset, ...draft } = options ?? {}
+    const { agentPreset, draftSourceSessionId, ...draft } = options ?? {}
     const draftOptions = options === undefined ? undefined : draft
     const initializeDraft = draftOptions !== undefined && (draftOptions.prompt !== undefined
       || (draftOptions.whenDraftExists ?? (draftOptions.clearPreviousDraft === true ? 'replace' : 'keep')) === 'replace')
@@ -394,6 +397,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       return
     }
     const opening = this.openWorkspace(target, initializeDraft ? (id) => {
+      if (id === draftSourceSessionId) return
       const binding = this.sessions.binding(id)
       if (binding === undefined) this.draftPreparationFailed()
       this.prepareDraft(binding, draftOptions)
