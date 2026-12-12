@@ -31,6 +31,26 @@ describe('installer preparation preserves application dependencies', () => {
     expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
   })
 
+  it.each([
+    { unsigned: false, filename: 'deepseek-harness-1.0.0-linux-x86_64.AppImage' },
+    { unsigned: true, filename: 'deepseek-harness-1.0.0-linux-x86_64-unsigned.AppImage' },
+  ])('names the Linux AppImage for retention (unsigned=$unsigned)', async ({ unsigned, filename }) => {
+    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+    const { LinuxPackager } = await import('app-builder-lib/out/linuxPackager.js')
+    const config = createElectronBuilderConfig({
+      DSH_DESKTOP_APP_ID: 'com.example.installer',
+      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
+      DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
+      DSH_DESKTOP_UNSIGNED: unsigned ? '1' : '0',
+    }, 'linux', 'x64')
+    const packager = new Packager({ projectDir: tmpdir() })
+    Object.defineProperties(packager, {
+      config: { value: config },
+      metadata: { value: { name: 'appimage-test', version: '1.0.0' } },
+    })
+    expect(new LinuxPackager(packager).expandArtifactNamePattern(config.linux, 'AppImage', Arch.x64)).toBe(filename)
+  })
+
   it.skipIf(process.platform === 'win32').each([0, 1])('passes Linux sandbox fallback flags only for a failed namespace probe (%i)', async (status) => {
     const { generateAppRunScript } = await import('app-builder-lib/out/targets/appimage/appImageUtil.js')
     const appDir = mkdtempSync(join(tmpdir(), 'dsh-apprun-'))
@@ -84,6 +104,7 @@ describe('installer preparation preserves application dependencies', () => {
       const { createElectronBuilderConfig } = await import('../electron-builder.config.mjs')
       const config = createElectronBuilderConfig(env, platform, 'x64')
       expect(config).not.toHaveProperty('toolsets')
+      expect(config.artifactName).toMatch(/^puregamma-harness-/u)
       const metadataPackager = new Packager({ projectDir: tmpdir() })
       const metadata: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
       Object.defineProperties(metadataPackager, {
