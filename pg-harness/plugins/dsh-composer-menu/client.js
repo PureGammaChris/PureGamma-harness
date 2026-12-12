@@ -11,8 +11,18 @@ window.__ModuleLoader__.load({ id: 'dsh-composer-menu', factory: require => {
     const draft = props.useInput(value => value?.draft ?? '')
     const workspaces = props.useWorkspaces(value => value?.items ?? [])
     const marker = React.useRef(null), menu = React.useRef(null), plus = React.useRef(null), span = React.useRef(null)
+    const folderRequest = React.useRef(null)
     const [position, setPosition] = React.useState(null), [page, setPage] = React.useState(''), [items, setItems] = React.useState([]), [busy, setBusy] = React.useState(false), [error, setError] = React.useState(''), [query, setQuery] = React.useState('')
-    const close = React.useCallback(() => { setPosition(null); setPage(''); setQuery('') }, [])
+    const cancelFolder = React.useCallback(() => {
+      folderRequest.current?.abort()
+      folderRequest.current = null
+    }, [])
+    const close = React.useCallback(() => {
+      cancelFolder()
+      setPosition(null)
+      setPage('')
+      setQuery('')
+    }, [cancelFolder])
     React.useEffect(() => {
       const card = marker.current?.closest('[data-composer-card]')
       const button = card?.querySelector('button[aria-haspopup="listbox"]')
@@ -22,6 +32,7 @@ window.__ModuleLoader__.load({ id: 'dsh-composer-menu', factory: require => {
         .map(attribute => [attribute, button.getAttribute(attribute)])
       const open = event => {
         event.preventDefault(); event.stopPropagation()
+        cancelFolder()
         span.current = props.inputActions.captureInsertion()
         const rect = button.getBoundingClientRect()
         setPosition(current => current ? null : { left: Math.max(12, Math.min(rect.left, innerWidth - 332)), bottom: Math.max(12, innerHeight - rect.top + 10), maxHeight: Math.max(180, rect.top - 24) })
@@ -39,7 +50,7 @@ window.__ModuleLoader__.load({ id: 'dsh-composer-menu', factory: require => {
         }
         plus.current = null
       }
-    }, [props.inputActions, t])
+    }, [props.inputActions, t, cancelFolder])
     const expanded = position !== null
     React.useEffect(() => {
       plus.current?.setAttribute('aria-expanded', String(expanded))
@@ -54,7 +65,10 @@ window.__ModuleLoader__.load({ id: 'dsh-composer-menu', factory: require => {
       menu.current?.querySelector('button,input')?.focus()
       return () => { document.removeEventListener('pointerdown', dismiss, true); document.removeEventListener('keydown', escape, true); window.removeEventListener('resize', close) }
     }, [position, page, close])
-    React.useEffect(() => { close() }, [props.sessionId, close])
+    React.useEffect(() => {
+      close()
+      return cancelFolder
+    }, [sessionId, close, cancelFolder])
     React.useEffect(() => {
       if (!['skills', 'plugins', 'connectors'].includes(page)) return
       const abort = new AbortController(); setBusy(true); setError(''); setItems([])
@@ -71,7 +85,25 @@ window.__ModuleLoader__.load({ id: 'dsh-composer-menu', factory: require => {
       if (!props.inputActions.insertText(text, span.current)) { setError(t('changed')); return }
       close()
     }
-    const selectPage = name => { setPage(name); setError(''); setQuery('') }
+    const selectPage = name => {
+      cancelFolder()
+      setPage(name)
+      setError('')
+      setQuery('')
+    }
+    const selectFolder = async () => {
+      if (folderRequest.current !== null) return
+      const request = new AbortController()
+      folderRequest.current = request
+      try {
+        await menuActions.folder(draft, sessionId, request.signal)
+        if (!request.signal.aborted) close()
+      } catch (cause) {
+        if (!request.signal.aborted) setError(cause.message)
+      } finally {
+        if (folderRequest.current === request) folderRequest.current = null
+      }
+    }
     const row = (id, label, action, sub = false, checked = false, detail = '') => h('button', { type: 'button', role: checked ? 'menuitemcheckbox' : 'menuitem', 'aria-checked': checked || undefined, 'data-pg-menu-action': id, key: id, onClick: action, className: 'pg-composer-menu-row', title: detail || label }, icon(paths[id] ? id : page || 'plugins'), h('span', { className: 'pg-composer-menu-label' }, label, detail ? h('small', null, detail) : null), sub ? icon('arrow') : checked ? icon('check') : null)
     let body
     if (!page) body = [row('files', t('files'), () => { marker.current.closest('[data-composer-card]').querySelector('input[type=file]')?.click(); close() }), row('projects', t('projects'), () => selectPage('projects'), true), row('github', t('github'), () => selectPage('github')), h('hr', { key: 'a' }), ...['skills', 'connectors', 'design', 'plugins'].map(id => row(id, t(id), () => selectPage(id), true)), h('hr', { key: 'b' }), row('search', t('search'), () => { if (!draft.includes(t('searchText'))) insert((draft ? '\n\n' : '') + t('searchText')); else close() }, false, draft.includes(t('searchText')), t('searchHint'))]
@@ -82,14 +114,7 @@ window.__ModuleLoader__.load({ id: 'dsh-composer-menu', factory: require => {
         close()
         menuActions.project(workspace.workspaceId, draft, sessionId)
       })),
-      row('folder', t('chooseFolder'), async () => {
-        try {
-          await menuActions.folder(draft, sessionId)
-          close()
-        } catch (cause) {
-          setError(cause.message)
-        }
-      }),
+      row('folder', t('chooseFolder'), selectFolder),
     ]
     else if (page === 'design') body = ['ui', 'components', 'brand'].map(id => row(id, t(id), () => insert((draft ? '\n\n' : '') + t(id + 'Text'))))
     else body = [
@@ -112,11 +137,11 @@ window.__ModuleLoader__.load({ id: 'dsh-composer-menu', factory: require => {
       skills: sessionId => ctx.remote.skills.list({ sessionId }), plugins: () => ctx.remote.pluginManager.listBundles(),
       plugin: name => ctx.get('pluginNavigation')?.openBundle(name), manage: () => ctx.layout.selectPanel('plugins'),
       project: openProject,
-      async folder(prompt, draftSourceSessionId) {
+      async folder(prompt, draftSourceSessionId, signal) {
         const path = await ctx.uiWorkspace.pickDirectory()
-        if (!path) return
+        if (!path || signal.aborted) return
         const workspace = await ctx.workspaces.create({ path })
-        openProject(workspace.workspaceId, prompt, draftSourceSessionId)
+        if (!signal.aborted) openProject(workspace.workspaceId, prompt, draftSourceSessionId)
       },
     }
     ctx.slots.inject('conversation.input.left', () => ctx.slots.register({ name: 'conversation.input.left', id: 'pg-composer-menu', order: -100, locale: NS, inject: () => ({ menuActions }) }, ComposerMenu))

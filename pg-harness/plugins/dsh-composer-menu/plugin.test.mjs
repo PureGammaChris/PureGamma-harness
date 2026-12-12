@@ -22,7 +22,11 @@ test('composer plus menu owns its button, inserts reviewed context, and cleans u
   const project = { workspaceId: 'project', title: 'Project' }
   const sourceSessionId = 'source'
   const folderPath = '/projects/example'
+  const folderProject = { workspaceId: 'folder-project' }
+  const createdProjects = []
   const openedProjects = []
+  let pickFolder = async () => folderPath
+  let createProject = async () => folderProject
   const ctx = {
    locale: { register(_namespace, dictionaries) { face = dictionaries.zh; return () => {} } },
    effect(fn) { effects.push(fn()) },
@@ -38,12 +42,13 @@ test('composer plus menu owns its button, inserts reviewed context, and cleans u
    get() { return { openBundle() {} } },
    uiWorkspace: {
     startSession(id, options) { openedProjects.push({ id, ...options }) },
-    pickDirectory: async () => folderPath,
+    pickDirectory: () => pickFolder(),
    },
    workspaces: {
     async create({ path }) {
      assert.equal(path, folderPath)
-     return { workspaceId: 'folder-project' }
+     createdProjects.push(path)
+     return createProject()
     },
    },
   }
@@ -115,6 +120,47 @@ test('composer plus menu owns its button, inserts reviewed context, and cleans u
     assert.equal(dom.window.document.querySelector('[role=menu]'), null)
    })
   }
+  await t.test('a picker result from a closed menu leaves the newly opened submenu alone', async () => {
+   const pending = Promise.withResolvers()
+   pickFolder = () => pending.promise
+   const previousCreations = createdProjects.length
+   try {
+    await open()
+    await click(item('projects'))
+    await click(item('folder'))
+    await open()
+    await open()
+    await click(item('design'))
+
+    await React.act(async () => pending.resolve(folderPath))
+
+    assert.equal(createdProjects.length, previousCreations)
+    assert.deepEqual(openedProjects, [])
+    assert.ok(item('ui'))
+   } finally {
+    pickFolder = async () => folderPath
+    openedProjects.length = 0
+    if (dom.window.document.querySelector('[role=menu]')) await open()
+   }
+  })
+  await t.test('a folder that finishes creating after a project selection does not replace the chosen project', async () => {
+   const pending = Promise.withResolvers()
+   createProject = () => pending.promise
+   try {
+    await open()
+    await click(item('projects'))
+    await click(item('folder'))
+    await click(item(project.workspaceId))
+
+    await React.act(async () => pending.resolve(folderProject))
+
+    assert.deepEqual(openedProjects.map(opened => opened.id), [project.workspaceId])
+    assert.equal(dom.window.document.querySelector('[role=menu]'), null)
+   } finally {
+    createProject = async () => folderProject
+    openedProjects.length = 0
+   }
+  })
   await t.test('unloading an open menu restores the native button attributes', async () => {
    await open()
    assert.equal(plus.getAttribute('aria-expanded'), 'true')
