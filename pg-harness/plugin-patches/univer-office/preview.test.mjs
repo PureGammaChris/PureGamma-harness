@@ -88,6 +88,10 @@ test('compatibility installation backs up the exact client and preserves custom 
     assert.equal(readFileSync(clientPath, 'utf8'), fixed)
     assert.equal(readFileSync(join(upgradeBackup, 'dsh-univer-office-client.js'), 'utf8'), legacyBridge)
     assert.equal(installUniverPreviewBridge(join(home, 'profile'), upgradeBackup), false)
+    const customizedBridge = legacyBridge + '\n// Local preview customization\n'
+    writeFileSync(clientPath, customizedBridge)
+    assert.equal(installUniverPreviewBridge(join(home, 'profile'), upgradeBackup), false)
+    assert.equal(readFileSync(clientPath, 'utf8'), customizedBridge)
     writeFileSync(join(root, 'package.json'), '{"version":"0.3.8"}')
     writeFileSync(clientPath, 'custom client')
     assert.equal(installUniverPreviewBridge(join(home, 'profile'), backup), false)

@@ -3,15 +3,17 @@ import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync 
 import { join } from 'node:path'
 
 const upstreamClientSha256 = 'e607e231178e0e31b5964d875b19bd63a551ec5230c09948658f4a71709055fd'
+const legacyBridgeSha256 = '398ac44e7ae8be63c777ca46516a571c6308d3589a56dbe8687225c647969f1f'
 const marker = '// PureGamma Univer PTC preview bridge v1'
 const embeddedReactDom = '    var import_react_dom = __toESM(require_react_dom(), 1);'
 const hostReactDom = '    var import_react_dom = __toESM(require("react-dom"), 1);'
 
 /** Patch the exact shipped 0.3.7 client; an unknown or newer build stays untouched. */
 export function patchUniverClient(source) {
-  // Earlier preview bridges still used the bundled React DOM 18 with the host's React.
-  if (source.includes(marker)) return source.replace(embeddedReactDom, hostReactDom)
-  if (createHash('sha256').update(source).digest('hex') !== upstreamClientSha256) {
+  const clientSha256 = createHash('sha256').update(source).digest('hex')
+  if (clientSha256 === legacyBridgeSha256) return source.replace(embeddedReactDom, hostReactDom)
+  if (source.includes(marker)) return source
+  if (clientSha256 !== upstreamClientSha256) {
     throw new Error('Unrecognized Univer 0.3.7 client; refusing to overwrite it.')
   }
   const replace = (before, after) => {
