@@ -48,7 +48,8 @@ describe('installer preparation preserves application dependencies', () => {
       config: { value: config },
       metadata: { value: { name: 'appimage-test', version: '1.0.0' } },
     })
-    expect(new LinuxPackager(packager).expandArtifactNamePattern(config.linux, 'AppImage', Arch.x64)).toBe(filename)
+    const linux = new LinuxPackager(packager)
+    expect(linux.expandArtifactNamePattern(linux.platformSpecificBuildOptions, 'AppImage', Arch.x64)).toBe(filename)
   })
 
   it.skipIf(process.platform === 'win32').each([0, 1])('passes Linux sandbox fallback flags only for a failed namespace probe (%i)', async (status) => {
