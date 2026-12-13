@@ -10,7 +10,7 @@ on:
         description: Release version without the v prefix (tag puregamma-harness-v<version>)
         type: string
         required: true
-        default: 0.2.3-alpha.4-pg.1
+        default: 0.3.0-rc.1-pg.1
       arm64_runner:
         description: GitHub-hosted Apple Silicon runner image for the arm64 build
         type: choice
@@ -21,13 +21,38 @@ permissions:
   contents: read
 
 env:
-  RELEASE_VERSION: ${{ inputs.version || '0.2.3-alpha.4-pg.1' }}
+  RELEASE_VERSION: ${{ inputs.version || '0.3.0-rc.1-pg.1' }}
 
 concurrency:
   group: puregamma-desktop-release-${{ github.ref }}-${{ inputs.arm64_runner || 'macos-15' }}
   cancel-in-progress: false
 
 jobs:
+  regression:
+    name: Desktop and plugin regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/puregamma-pnpm
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: node --test pg-harness/*.test.mjs pg-harness/plugins/*/*.test.mjs pg-harness/plugin-patches/*.test.mjs pg-harness/plugin-patches/univer-office/*.test.mjs
+      - run: >-
+          pnpm exec vitest run
+          apps/desktop/tests/desktop-build-paths.spec.ts
+          apps/desktop/tests/desktop-package-environment.spec.ts
+          apps/desktop/tests/installer-packaging.spec.ts
+          apps/desktop/tests/cli-launcher.spec.ts
+          packages/client/ui-chat/tests/turn-navigator.client.spec.tsx
+          packages/experimental/inspector/tests/fetch-observer.host.spec.ts --maxWorkers=3
   windows:
     name: Windows x64 EXE
     runs-on: windows-2025
@@ -134,6 +159,8 @@ jobs:
           mkdir -p extracted
           ditto -x -k --norsrc "$archive" extracted
           app="extracted/PureGamma-Harness-${RELEASE_VERSION}/PureGamma Harness.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          test "$(lipo -archs "$app/Contents/MacOS/$executable")" = arm64
           codesign --verify --deep --strict "$app"
           node scripts/verify-puregamma-bundled-plugins.mjs "$app/Contents/Resources/pg-harness"
       - uses: actions/upload-artifact@v7.0.1
@@ -200,6 +227,8 @@ jobs:
           mkdir -p extracted
           ditto -x -k --norsrc "$archive" extracted
           app="extracted/PureGamma-Harness-${RELEASE_VERSION}/PureGamma Harness.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          test "$(lipo -archs "$app/Contents/MacOS/$executable")" = x86_64
           codesign --verify --deep --strict "$app"
           node scripts/verify-puregamma-bundled-plugins.mjs "$app/Contents/Resources/pg-harness"
       - uses: actions/upload-artifact@v7.0.1
@@ -221,7 +250,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.repository == 'PureGammaChris/PureGamma-harness'
-    needs: [windows, mac-arm64, mac-x64]
+    needs: [regression, windows, mac-arm64, mac-x64]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -271,8 +300,8 @@ jobs:
           if [ -n "$PURGE_ARCHIVE" ]; then cp "pg-harness/bundled-plugins/$PURGE_ARCHIVE" publish/; fi
           (cd publish && sha256sum -- * > ../SHA256SUMS)
           mv SHA256SUMS publish/
-          cat publish/SHA256SUMS
+          (cd publish && sha256sum -c SHA256SUMS)
       - name: Create and publish the verified prerelease
         run: |
-          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --draft --prerelease --title "PureGamma Harness v$RELEASE_VERSION" --notes "Based on DeepSeek Harness 0.2.3-alpha.4. Includes Windows x64, Apple Silicon and Intel macOS builds. Verify downloads using SHA256SUMS." publish/*
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --draft --prerelease --title "PureGamma Harness v$RELEASE_VERSION" --notes "Based on DeepSeek Harness 0.3.0-rc.1. Preserves custom plugin sources and updates the composer and Office previews for React 19. Windows x64 is unsigned. Apple Silicon and Intel builds use ad hoc signatures and are not notarized. Verify downloads using SHA256SUMS." publish/*
           gh release edit "$RELEASE_TAG" --draft=false

@@ -17,6 +17,8 @@ const { JSDOM } = rootRequire('jsdom')
 const archive = fileURLToPath(new URL('../../bundled-plugins/dsh-univer-office-0.3.7.tgz', import.meta.url))
 const original = execFileSync('tar', ['-xOf', archive, 'package/lib/client.js'], { maxBuffer: 2_000_000 }).toString()
 const fixed = patchUniverClient(original)
+const shared = '__toESM(require("react-dom"), 1)'
+const bundled = '__toESM(require_react_dom(), 1)'
 const file = '/workspace/demo.univer'
 const args = (value = {}) => ({ value: key => value[key] })
 const running = (name, id, fields = {}) => ({ name, callId: id, phase: 'start', argsRaw: JSON.stringify({ file, ...fields }), args: args(), subCalls: [] })
@@ -31,6 +33,7 @@ function load(source, environment = {}) {
   const window = environment.window ?? {}
   window.__ModuleLoader__ = { load: ({ factory }) => { result = factory(spec => {
     if (spec === 'react') return React
+    if (spec === 'react-dom') return repoRequire('react-dom')
     if (spec === 'react/jsx-runtime') return jsx
     throw new Error('Unexpected client dependency: ' + spec)
   }) } }
@@ -39,6 +42,13 @@ function load(source, environment = {}) {
   return result
 }
 const plugin = load(fixed)
+test('fresh installs and the previous PTC patch use the same host renderer', () => {
+  assert.ok(fixed.includes(shared))
+  const previous = fixed.replace(shared, bundled)
+  assert.equal(patchUniverClient(previous), fixed)
+  assert.equal(patchUniverClient(fixed), fixed)
+  assert.throws(() => patchUniverClient(previous + '\n// custom'), /Unrecognized/)
+})
 const project = roots => JSON.parse(JSON.stringify(plugin.projectChatTools(roots.map(root => ({ root })))))
 
 test('native and arbitrarily nested PTC calls produce one file operation per call id', () => {
@@ -113,7 +123,7 @@ test('PTC notifications restore conversation cards and floating previews with st
     const props = { sessionId: 'fixture-session', session: { running: true }, turn: { turn: 1, data: new Map() }, preferences: prefs, useChat: select => select(chat), useSessions: select => select({ byId: { 'fixture-session': { cwd: '/workspace' } } }), t: key => key, getViewerLocale: () => 'en-US' }
     const render = client => React.createElement(React.Fragment, null, React.createElement(client.PreviewCard, props), React.createElement(client.UniverDock, props))
     const environment = { window: dom.window, document: dom.window.document, navigator: dom.window.navigator, fetch, setTimeout, clearTimeout, URL }
-    const oldClient = load(original, environment)
+    const oldClient = load(original.replace(bundled, shared), environment)
     await React.act(async () => root.render(render(oldClient)))
     tools = [{ root: parent([settled('univer_worktree', 'create', 1, { action: 'create', worktreeId: 'wt' })]) }]
     await React.act(async () => { for (const notify of listeners) notify() })

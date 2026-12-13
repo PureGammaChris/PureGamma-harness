@@ -61,7 +61,7 @@ jobs:
           mkdir -p "$deps"
           printf '%s\n' '{"private":true}' > "$deps/package.json"
           npm install --prefix "$deps" --no-audit --no-fund --ignore-scripts \
-            jsdom@29.1.1 react@18.3.1 react-dom@18.3.1
+            jsdom@29.1.1 react@19.3.1 react-dom@19.3.1
           ln -s "$deps/node_modules" node_modules
       - name: Validate DOM-rendered plugin UI tests
         run: |

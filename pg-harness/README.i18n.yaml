@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write pg-harness/README.md
 /puregamma-harness-installation-and-plugins:
-  en: 5240aadc4f8c739d
-  zh: cfbcf23f902e7580
+  en: 0dd8597fdf016aef
+  zh: e3a68689444c6a0a
 /puregamma-harness-installation-and-plugins/installation:
   en: 4cdfa85afabc1e56
   zh: f6803f6b12fdf35c
@@ -12,8 +12,8 @@
   en: 8e207f57ac2efe9f
   zh: 773984bd0eae5131
 /puregamma-harness-installation-and-plugins/dsh-purge-clean:
-  en: b33cb0706335938b
-  zh: 22a594a5e299d6f6
+  en: e9c76f5c6975958d
+  zh: 21b61df430192e96
 /puregamma-harness-installation-and-plugins/build-and-verify:
   en: 47fff5a3c927894b
   zh: 3a724b31c9e0dd86

@@ -3,18 +3,25 @@ import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync 
 import { join } from 'node:path'
 
 const upstreamClientSha256 = 'e607e231178e0e31b5964d875b19bd63a551ec5230c09948658f4a71709055fd'
+const previousClientSha256 = '398ac44e7ae8be63c777ca46516a571c6308d3589a56dbe8687225c647969f1f'
 const marker = '// PureGamma Univer PTC preview bridge v1'
+const bundledRenderer = 'var import_react_dom = __toESM(require_react_dom(), 1);'
+const hostRenderer = 'var import_react_dom = __toESM(require("react-dom"), 1);'
 
 /** Patch the exact shipped 0.3.7 client; an unknown or newer build stays untouched. */
 export function patchUniverClient(source) {
-  if (source.includes(marker)) return source
-  if (createHash('sha256').update(source).digest('hex') !== upstreamClientSha256) {
+  if (source.includes(marker) && source.includes(hostRenderer)) return source
+  const hash = createHash('sha256').update(source).digest('hex')
+  if (hash !== upstreamClientSha256 && hash !== previousClientSha256) {
     throw new Error('Unrecognized Univer 0.3.7 client; refusing to overwrite it.')
   }
   const replace = (before, after) => {
     if (!source.includes(before)) throw new Error('Univer preview patch anchor missing: ' + before.slice(0, 60))
     source = source.replace(before, after)
   }
+  // The embedded React DOM 18 renderer cannot use the host's React 19 internals.
+  replace(bundledRenderer, hostRenderer)
+  if (hash === previousClientSha256) return source
   const bridge = readFileSync(new URL('./preview-bridge.mjs', import.meta.url), 'utf8').replaceAll('export function ', 'function ')
   replace('    // src/client/components/preview-card.tsx', `    ${marker}\n${bridge}\n    function projectChatTools(tools) {\n      return projectUniverToolRoots(tools.map(data => data.root), { addCall, applyResult });\n    }\n\n    // src/client/components/preview-card.tsx`)
   replace('      const matched = selectUniverTurn(props);\n      const timeline = props.useChat((snapshot) => snapshot.timeline);', `      const timeline = props.useChat((snapshot) => snapshot.timeline);\n      const nodes = props.useChat((snapshot) => snapshot.nodes);\n      const tools = useUniverTurnTools(React4, nodes, props.turn.turn);\n      const files = React4.useMemo(() => projectChatTools(tools), [tools]);\n      const matched = files.length === 0 ? null : { turn: props.turn.turn, files };`)
