@@ -51,7 +51,7 @@ jobs:
         run: |
           set -eu
           engine=$(node -p "require('./apps/desktop/package.json').version")
-          test "$(sed -n '2p' pg-harness/VERSION)" = "upstream=dsh-v$engine"
+          test "$(sed -n '2p' pg-harness/VERSION)" = "upstream=deepseek-ai/deepseek-harness@dsh-v$engine"
           build=true
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             test "$(head -n 1 pg-harness/VERSION)" = "$RELEASE_VERSION"
@@ -101,6 +101,15 @@ jobs:
         run: |
           node --test pg-harness/install.test.mjs
           exit $LASTEXITCODE
+      - name: Verify locked Windows helper dependencies
+        run: |
+          foreach ($project in @(
+            'packages/experimental/cua-windows/native/entry/CuaWindows.csproj',
+            'packages/experimental/cua-animations/native/windows/animator/CuaAnimator.csproj'
+          )) {
+            dotnet restore $project --locked-mode -p:EnableWindowsTargeting=true
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Build EXE and verify packaged runtime
         run: |
           pnpm run package:desktop:win:x64:unsigned
