@@ -25,13 +25,16 @@ env:
 
 concurrency:
   group: puregamma-desktop-release-${{ github.ref }}-${{ inputs.arm64_runner || 'macos-15' }}
-  cancel-in-progress: false
+  # A new release marker supersedes the previous push for this branch and runner.
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   regression:
     name: Desktop and plugin regression tests
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    outputs:
+      build: ${{ steps.marker.outputs.build }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -43,6 +46,21 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Validate the upstream tag and check for an existing release
+        id: marker
+        run: |
+          set -eu
+          engine=$(node -p "require('./apps/desktop/package.json').version")
+          test "$(sed -n '2p' pg-harness/VERSION)" = "upstream=dsh-v$engine"
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$(head -n 1 pg-harness/VERSION)" = "$RELEASE_VERSION"
+            # A metadata-only correction must never overwrite an existing release.
+            tag="refs/tags/puregamma-harness-v$RELEASE_VERSION"
+            existing=$(git ls-remote --refs origin "$tag")
+            if [ -n "$existing" ]; then build=false; fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
       - run: pnpm install --frozen-lockfile
       - run: node --test pg-harness/*.test.mjs pg-harness/plugins/*/*.test.mjs pg-harness/plugin-patches/*.test.mjs pg-harness/plugin-patches/univer-office/*.test.mjs
       - run: >-
@@ -54,6 +72,8 @@ jobs:
           packages/client/ui-chat/tests/turn-navigator.client.spec.tsx
           packages/experimental/inspector/tests/fetch-observer.host.spec.ts --maxWorkers=3
   windows:
+    needs: regression
+    if: needs.regression.outputs.build == 'true'
     name: Windows x64 EXE
     runs-on: windows-2025
     timeout-minutes: 120
@@ -112,6 +132,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   mac-arm64:
+    needs: regression
+    if: needs.regression.outputs.build == 'true'
     name: Apple Silicon macOS
     runs-on: ${{ inputs.arm64_runner || 'macos-15' }}
     timeout-minutes: 120
@@ -180,6 +202,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   mac-x64:
+    needs: regression
+    if: needs.regression.outputs.build == 'true'
     name: Intel macOS
     runs-on: macos-15-intel
     timeout-minutes: 120
@@ -266,7 +290,6 @@ jobs:
       - name: Check version against the release marker
         run: |
           test "$(head -n 1 pg-harness/VERSION)" = "$RELEASE_VERSION"
-          grep -Eq '^upstream=[0-9a-f]{40}$' pg-harness/VERSION
           echo "RELEASE_TAG=puregamma-harness-v$RELEASE_VERSION" >> "$GITHUB_ENV"
       - name: Retrieve verified native artifacts
         run: |
