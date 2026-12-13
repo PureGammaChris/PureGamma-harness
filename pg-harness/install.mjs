@@ -10,9 +10,9 @@ import { installBundledPluginCompatibility } from './plugin-patches/bundled-comp
 import { ensureReaReleaseArchive, reaArchiveNeeded, selectReaBundle } from './rea-plugin.mjs'
 
 /** Match the archive in this desktop profile's own Harness data directory. */
-function usesBundledPurge(spec, profile, version) {
+function usesBundledArchive(spec, profile, filename) {
   if (typeof spec !== 'string' || !spec.startsWith('file:')) return false
-  const archive = resolve(profile, '../../bundled-plugin-archives', `dsh-purge-${version}.tgz`)
+  const archive = resolve(profile, '../../bundled-plugin-archives', filename)
   return relative(archive, resolve(profile, spec.slice('file:'.length))) === ''
 }
 
@@ -77,17 +77,18 @@ export function install(home = process.env.DSH_HOME || join(homedir(), '.dsh'), 
       // cause PI_AI_ERROR; never replace a separately installed dsh-purge.
       const previous = manifest.dependencies[plugin.name]
       const priorBundledPurge = plugin.name === 'dsh-purge'
-        && usesBundledPurge(previous, profile, '1.1.71-puregamma.3')
-      if (previous !== undefined && !priorBundledPurge) continue
+        && usesBundledArchive(previous, profile, 'dsh-purge-1.1.71-puregamma.3.tgz')
+      const destination = join(home, 'bundled-plugin-archives', plugin.archive)
+      const restoreArchive = usesBundledArchive(previous, profile, plugin.archive) && !existsSync(destination)
+      if (previous !== undefined && !priorBundledPurge && !restoreArchive) continue
       if (priorBundledPurge) upgradedBundledPurge = true
       const archive = join(dirname(inventoryPath), plugin.archive)
       if (createHash('sha256').update(readFileSync(archive)).digest('hex') !== plugin.sha256) {
         throw new Error('Bundled plugin archive failed its integrity check: ' + plugin.name)
       }
-      const destination = join(home, 'bundled-plugin-archives', plugin.archive)
       mkdirSync(dirname(destination), { recursive: true })
       cpSync(archive, destination)
-      manifest.dependencies[plugin.name] = 'file:../../bundled-plugin-archives/' + plugin.archive
+      if (!restoreArchive) manifest.dependencies[plugin.name] = 'file:../../bundled-plugin-archives/' + plugin.archive
     }
     for (const bundle of inventory.bundles) {
       // Respect bundles a user disabled. The one exception: when this run
@@ -119,7 +120,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const purgeVersion = existsSync(join(profile, 'node_modules', 'dsh-purge', 'package.json'))
     ? JSON.parse(readFileSync(join(profile, 'node_modules', 'dsh-purge', 'package.json'), 'utf8')).version
     : ''
-  const purgeUpgradePending = usesBundledPurge(purgeArchive, profile, '1.1.71-puregamma.4')
+  const purgeUpgradePending = usesBundledArchive(purgeArchive, profile, 'dsh-purge-1.1.71-puregamma.4.tgz')
     && purgeVersion !== '1.1.71-puregamma.4'
   if (missing || purgeUpgradePending) {
     const resources = resolve(dirname(fileURLToPath(import.meta.url)), '..')

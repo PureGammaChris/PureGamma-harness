@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -117,6 +117,36 @@ test('keeps custom dsh-purge archives disabled even when they use the bundled fi
       assert.equal(updated.dependencies['dsh-purge'], source)
       assert.ok(!updated.dsh.profile.bundles.includes('dsh-purge'))
     }
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('restores a missing managed archive in a restored profile while preserving custom sources and disabled state', () => {
+  const home = mkdtempSync(join(tmpdir(), 'pg-restored-archive-'))
+  try {
+    const profile = join(home, 'profiles', 'desktop')
+    const manifest = join(profile, 'package.json')
+    const inventory = JSON.parse(readFileSync(new URL('./bundled-plugins/inventory.json', import.meta.url), 'utf8'))
+    const purge = inventory.plugins.find(plugin => plugin.name === 'dsh-purge')
+    const context = inventory.plugins.find(plugin => plugin.name === 'dsh-context')
+    const archiveDir = join(home, 'bundled-plugin-archives')
+    const managedArchive = join(archiveDir, purge.archive)
+    const managedSpec = 'file:' + managedArchive
+    const customSpec = 'file:../shared/bundled-plugin-archives/' + context.archive
+    mkdirSync(profile, { recursive: true })
+    writeFileSync(manifest, JSON.stringify({
+      dependencies: { 'dsh-purge': managedSpec, 'dsh-context': customSpec, [REA_BUNDLE]: '1.0.0' },
+      dsh: { profile: { bundles: ['dsh-context'] } },
+    }))
+
+    install(home, OFFLINE)
+
+    assert.equal(createHash('sha256').update(readFileSync(managedArchive)).digest('hex'), purge.sha256)
+    assert.ok(!existsSync(join(archiveDir, context.archive)))
+    const updated = JSON.parse(readFileSync(manifest, 'utf8'))
+    assert.equal(updated.dependencies['dsh-purge'], managedSpec)
+    assert.equal(updated.dependencies['dsh-context'], customSpec)
+    assert.ok(!updated.dsh.profile.bundles.includes('dsh-purge'))
+    assert.ok(updated.dsh.profile.bundles.includes('dsh-context'))
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 

@@ -23,7 +23,7 @@ You can move the Mac app after plugin installation. Mac builds are ad-hoc signed
 
 ## Plugins and local setup
 
-The [inventory](bundled-plugins/inventory.json) records 14 third-party plugin archives, their exact versions, licenses, SHA-256 hashes, and the official bundles. The installer validates each new archive and retains an existing dependency's version, source, and enabled state. PureGamma UI packages provide integrated plugin navigation, IDE code colors, and a [quiet workspace](plugins/dsh-quiet-workspace/README.md) with neutral colors and system typography. The installer retains legacy blue-message and pixel-font dependencies without enabling them. Native plugins add Codex models and a macOS completion chime.
+The [inventory](bundled-plugins/inventory.json) records 14 third-party plugin archives, their exact versions, licenses, SHA-256 hashes, and the official bundles. The installer validates each new archive and retains an existing dependency's version, source, and enabled state. Rerunning the installer restores missing copies of shipped archives that the profile references in the Harness data directory. PureGamma UI packages provide integrated plugin navigation, IDE code colors, and a [quiet workspace](plugins/dsh-quiet-workspace/README.md) with neutral colors and system typography. The installer retains legacy blue-message and pixel-font dependencies without enabling them. Native plugins add Codex models and a macOS completion chime.
 
 | Package | Capability and setup |
 | --- | --- |
