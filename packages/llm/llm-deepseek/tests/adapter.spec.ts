@@ -356,6 +356,34 @@ describe('Cordis provider composition', () => {
     expect(JSON.stringify(request)).toBe(saved)
   })
 
+  it.each(['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'])('sends an image with the saved Flash id %s', async (model) => {
+    const { ctx, home } = await context()
+    const sent: unknown[] = []
+    vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const request = new Request(input, init)
+      // Unavailable discovery and file storage exercise the bundled catalog and inline image path.
+      if (request.url !== 'https://api.deepseek.com/anthropic/v1/messages') return new Response(null, { status: 503 })
+      sent.push(await request.json())
+      return new Response(sse(textEvents), { headers: { 'content-type': 'text/event-stream' } })
+    }))
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(DeepSeekAuth)
+    await ctx.plugin(LocalAttachments, { dshHome: home })
+    await ctx.plugin(Messages, {})
+    const attachment = await ctx.attachments.saveImage({ data: await readFile(new URL('fixtures/red.png', import.meta.url)), mediaType: 'image/png' })
+    const message = user()
+    const image = { type: 'image' as const, attachment }
+    expect(ctx.llm.imageRequestPricing('deepseek-official', model)?.priceImages([image])[0]?.visualTokens).toBeGreaterThan(0)
+    const request = options({ model, messages: [{ ...message, content: [...message.content, image] }] })
+    const result = await assemble(ctx.llm.stream(request), model)
+    expect(result.assembler.finish.kind).toBe('stop')
+    expect(sent).toMatchObject([{ model, messages: [{ role: 'user', content: [
+      { type: 'text', text: 'hello' }, { type: 'text' },
+      { type: 'image', source: { type: 'base64', data: expect.stringMatching(/^[A-Za-z0-9+/]+=*$/u) as string } },
+    ] }] }])
+  })
+
   it('resolves an attachment service loaded after the adapter and maps its read-only path', async () => {
     const http = await endpoint()
     const { ctx, home } = await context()

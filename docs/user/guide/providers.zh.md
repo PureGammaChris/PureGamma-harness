@@ -80,7 +80,9 @@ Provider ID 是永久的，因为请求、已保存会话、模型默认值和�
 
 Pi-ai 的 `input` 接受 `text` 和 `image`，且只作用于该模型。显式的非空选择优先。省略或为空的 `input` 先继承已安装目录的输入类型，再回退到路由的 `defaultInput`，后者默认为 `[text]`。复选框会显示这些继承值，仅打开模型行不会保存覆盖值。
 
-使用官方 API 时，选择 `deepseek-flash` 调用 [DeepSeek V4.1 Flash 1214](https://api-docs.deepseek.com/updates/)。处理屏幕截图时请保留图片输入。[电脑操作](https://api-docs.deepseek.com/guides/computer_use/)还需要配置桌面后端并获得用户授权。选择模型不会授予桌面访问权限。
+使用官方 API 时，选择 `deepseek-flash` 调用 [DeepSeek V4.1 Flash 1214](https://api-docs.deepseek.com/updates/#deepseek-v41-flash-1214-update)。处理屏幕截图时请保留图片输入。[电脑操作](https://api-docs.deepseek.com/guides/computer_use/)还需要配置桌面后端并获得用户授权。选择模型不会授予桌面访问权限。
+
+如果旧会话使用 `deepseek-v4-flash` 或 `deepseek-v4-flash-vision-exp`，可以继续使用原名称。在 DeepSeek API 默认目录下，两个旧名称都沿用 Flash 的能力。若官方列表单独列出旧名称，则以对应条目为准。使用自定义目录或第三方网关时，请向服务商确认模型 ID 和图片支持情况。
 
 在 DeepSeek 编辑器中添加的模型默认同时勾选文本和图片，并保存这两项。DeepSeek 将省略的 `inputModalities` 视为纯文本，并拒绝空列表。取消图片还会移除该模型的 `imagePixelBudget` 和 `imageTargetBytes`，因为 DeepSeek 拒绝纯文本模型上的图片限制。以后重新启用图片且需要自定义限制时，需再次设置这些限制。
 

@@ -62,6 +62,53 @@ it('follows the official listing while the catalog is the built-in one', async (
   expect(diagnostics).toHaveBeenCalledExactlyOnceWith('[llm-deepseek-api-key]', expect.stringContaining('loaded 3 model(s), skipped 0 row(s)') as string)
 })
 
+it.each(['deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'])('resolves a saved %s as Flash without adding a picker entry', async (model) => {
+  officialListing(listing({ ...FLASH, max_output_tokens: 32_768 }, PRO))
+  const { ctx } = await host()
+  await ctx.plugin(DeepSeekAuth)
+  await ctx.plugin(ApiKey, {})
+  expect(await ids(ctx)).toEqual(BUILT_IN)
+  await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model })).resolves.toMatchObject({
+    config: { model, maxTokens: 32_768, reasoningEffort: 'high' },
+    inputModalities: ['text', 'image'],
+    systemPromptUpdate: 'in-history',
+    toolUpdate: 'addition-only',
+  })
+})
+
+it('keeps saved Flash sessions text-only when the official listing disables images', async () => {
+  officialListing(listing({ ...FLASH, input_modalities: ['text'] }))
+  const { ctx } = await host()
+  await ctx.plugin(DeepSeekAuth)
+  await ctx.plugin(ApiKey, {})
+  await expect(ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-v4-flash-vision-exp')).resolves.toMatchObject({
+    name: FLASH.name, inputModalities: ['text'],
+  })
+})
+
+it('respects explicit legacy entries and their listing refusals', async () => {
+  const model = 'deepseek-v4-flash'
+  const blocked = 'deepseek-v4-flash-vision-exp'
+  officialListing(listing(FLASH, { ...PRO, id: model, ...requires('0.0.1') }, { id: blocked }))
+  const { ctx } = await host()
+  await ctx.plugin(DeepSeekAuth)
+  await ctx.plugin(ApiKey, {})
+  expect(await ids(ctx)).toEqual([FLASH.id, model])
+  await expect(ctx.llm.resolveModelInfo('deepseek-official', model)).resolves.toMatchObject({ inputModalities: ['text'] })
+  await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model: blocked })).rejects.toMatchObject({ code: 'MODEL_UNSUPPORTED' })
+})
+
+it('applies the canonical Flash minimum client version to unlisted legacy names', async () => {
+  const requests = officialListing(listing({ ...FLASH, ...requires('99.0.0') }, PRO))
+  const { ctx } = await host()
+  await ctx.plugin(DeepSeekAuth)
+  await ctx.plugin(ApiKey, {})
+  expect(await ids(ctx)).toEqual([PRO.id])
+  await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-v4-flash' }))
+    .rejects.toMatchObject({ code: 'CLIENT_UPGRADE_REQUIRED' })
+  expect(requests).toHaveLength(1)
+})
+
 it('advertises listed badges only while it follows the listing', async () => {
   const badge = { text: '1017', tone: 'info' }
   officialListing(listing({ ...FLASH, client_metadata: { 'deepseek-harness': { badge } } }, PRO))
@@ -84,6 +131,7 @@ it('keeps a customized catalog without requesting the listing', async () => {
   await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(ApiKey, { models: [{ id: 'custom', name: 'Custom' }] })
   expect(await ids(ctx)).toEqual(['custom'])
+  await expect(ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-v4-flash')).resolves.toMatchObject({ inputModalities: ['text'] })
   await expect(ctx.llm.resolveModelInfo('deepseek-official', 'custom')).resolves.toMatchObject({ name: 'Custom' })
   expect(requests).toEqual([])
 })
@@ -94,6 +142,7 @@ it('serves the built-in catalog on another endpoint without requesting a listing
   await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(ApiKey, { baseURL: 'http://127.0.0.1:9/anthropic' })
   expect(await ids(ctx)).toEqual(BUILT_IN)
+  await expect(ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-v4-flash')).resolves.toMatchObject({ inputModalities: ['text'] })
   expect(requests).toEqual([])
 })
 
@@ -103,6 +152,9 @@ it('falls back to the built-in catalog when the listing fails', async () => {
   await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(ApiKey, {})
   expect(await ids(ctx)).toEqual(BUILT_IN)
+  await expect(ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-v4-flash-vision-exp')).resolves.toMatchObject({
+    inputModalities: ['text', 'image'], context: { contextWindow: 1_048_576 },
+  })
   expect(warn).toHaveBeenCalledExactlyOnceWith('[llm-deepseek-api-key]', expect.stringContaining('using the bundled catalog') as string)
 })
 

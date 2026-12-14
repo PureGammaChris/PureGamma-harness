@@ -41,7 +41,9 @@ kind: "package-reference"
 
 第一次访问会等待列表，最长 `modelsTimeoutMs`。首次使用后，Host 每隔 `modelsMaxAgeMs`（默认十分钟）自动刷新，页面空闲时也会刷新。刷新过程中，后续访问直接返回缓存列表。获取失败或得到空列表时保留上一份列表及其角标；还没有加载到任何列表时，路由提供当前版本内置的目录（`deepseek-flash` 与 `deepseek-v4-pro`）。列表请求返回 HTTP 401 只让这一次加载失败。每次改变缓存列表的加载、连续失败中的第一次失败及其退回的目录、每个因声明无法读取或不可用而被隐藏的列表条目，以及每个被丢弃的角标，都会以 `[llm-deepseek-api-key]` 标签写到 stderr；stdout 保留给协议消息，且不记录任何密钥。 列表变化时发出 `llm/models-updated`，已打开的选择器会重新加载，无需刷新页面。省略角标元数据或将其设为 `null` 会清除旧角标，无需单独的清除操作。插件卸载会停止刷新并等待进行中的加载结束。
 
-列出的模型按[账号路由的规则](../llm-deepseek-account/README.zh.md#use-this-package)提供、与本版本的内置条目合并，并在网络请求之前以 `CLIENT_UPGRADE_REQUIRED` 或 `MODEL_UNSUPPORTED` 拒绝；列表没有列出的模型 id 照常透传。
+本路由按[账号路由的规则](../llm-deepseek-account/README.zh.md#use-this-package)将列表中的模型与内置条目合并，并在模型要求升级或不受支持时返回 `CLIENT_UPGRADE_REQUIRED` 或 `MODEL_UNSUPPORTED`。
+
+在官方 API 上使用内置目录时，旧会话仍以原来的 `deepseek-v4-flash` 或 `deepseek-v4-flash-vision-exp` 发起请求。列表中未单独列出的旧名称沿用 `deepseek-flash` 的能力和准入规则，模型选择器不会为此增加选项。若服务端单独列出旧名称，则以对应条目为准。其他未列出的 ID 照常透传。
 
 与内置目录不同的 `models` 列表会替换整个目录，并停止请求列表；模型页把编辑后的目录存在这里。删除这个列表（即模型页上的**恢复默认**）后，路由重新使用列表，即使缓存的列表尚未过期，下一次访问也会重新加载。与内置目录完全相同的列表视为未自定义。
 

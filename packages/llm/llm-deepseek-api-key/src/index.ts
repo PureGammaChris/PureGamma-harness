@@ -18,6 +18,8 @@ export const name = 'llm-deepseek-api-key'
 export const inject = ['llm', 'deepseekAuth']
 
 const PROVIDER = 'deepseek-official'
+/** The public API accepts these saved model ids as aliases of deepseek-flash. */
+const FLASH_ALIASES = ['deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']
 /** Console tag of listing diagnostics; product profiles mount no console exporter for `ctx.logger`. */
 const LOG_TAG = '[llm-deepseek-api-key]'
 
@@ -72,19 +74,29 @@ export function apply(ctx: Context, config: Config): void {
   let reportedListing: ModelListing | undefined
   /** Resolve the catalog, reporting each listing's hidden entries and dropped badges once. */
   const connectionOf = (connection: ResolvedDeepSeekOptions, view: ListingView | undefined): OfficialConnection => {
-    if (view === undefined) return { ...connection, offered: connection.models, refusals: new Map(), badges: new Map() }
+    if (connection.listing === undefined) return { ...connection, offered: connection.models, refusals: new Map(), badges: new Map() }
     const catalog = resolveListedCatalog({
-      listing: view.listing?.entries,
+      listing: view?.listing?.entries,
       supported: connection.models,
       overrides: {},
       routeMaxTokens: connection.maxTokens,
       clientVersion: APP_IDENTITY.version,
     })
-    if (view.listing !== reportedListing) {
+    if (view !== undefined && view.listing !== reportedListing) {
       reportedListing = view.listing
       for (const problem of catalog.problems) console.warn(LOG_TAG, problem)
     }
-    return { ...connection, models: catalog.resolution, offered: catalog.offered, refusals: catalog.refusals, badges: catalog.badges }
+    // Keep saved ids on the wire and out of discovery. An explicit listing always wins.
+    const models = [...catalog.resolution]
+    const refusals = new Map(catalog.refusals)
+    const flash = models.find(model => model.id === 'deepseek-flash')
+    const refusal = refusals.get('deepseek-flash')
+    for (const id of FLASH_ALIASES) {
+      if (refusals.has(id) || models.some(model => model.id === id)) continue
+      if (refusal !== undefined) refusals.set(id, refusal)
+      else if (flash !== undefined) models.push({ ...flash, id })
+    }
+    return { ...connection, models, offered: catalog.offered, refusals, badges: catalog.badges }
   }
   ctx.llm.registerConfigurableProviders([
     { provider: PROVIDER, displayName: 'DeepSeek API', settingsNs, settingsPath: [] },

@@ -80,7 +80,9 @@ These examples show config fields inside a profile patch. A Cordis config overri
 
 Pi-ai's `input` accepts `text` and `image` and applies to that model alone. An explicit nonempty selection takes priority. An omitted or empty `input` inherits the installed catalog's input types, then the route's `defaultInput`, which defaults to `[text]`. The checkboxes display these inherited values without saving an override when you merely open the row.
 
-For [DeepSeek V4.1 Flash 1214](https://api-docs.deepseek.com/updates/), select `deepseek-flash` on the official API. Keep Image enabled for screenshots. [Computer Use](https://api-docs.deepseek.com/guides/computer_use/) also requires a configured desktop backend and user permission. Selecting the model grants no desktop access.
+For [DeepSeek V4.1 Flash 1214](https://api-docs.deepseek.com/updates/#deepseek-v41-flash-1214-update), select `deepseek-flash` on the official API. Keep Image enabled for screenshots. [Computer Use](https://api-docs.deepseek.com/guides/computer_use/) also requires a configured desktop backend and user permission. Selecting the model grants no desktop access.
+
+If a saved session uses `deepseek-v4-flash` or `deepseek-v4-flash-vision-exp`, you can keep that name. With the default DeepSeek API catalog, both names inherit Flash capabilities unless the official listing gives them separate entries. For a custom catalog or gateway, check the model ID and image support with your provider.
 
 A model added in the DeepSeek editor starts with Text and Image selected and saves both. DeepSeek treats an omitted `inputModalities` as text-only and rejects an empty list. Clearing Image also removes that model's `imagePixelBudget` and `imageTargetBytes`, because DeepSeek rejects image limits on a text-only model. Set those limits again if you later enable images and need custom limits.
 
