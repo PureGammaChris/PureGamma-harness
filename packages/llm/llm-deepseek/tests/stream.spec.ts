@@ -1,9 +1,11 @@
 /** Protocol invariants at JSON/SSE boundaries, including partial and failed responses. */
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it } from 'vitest'
 import { translate } from '../src/translate.ts'
 import { parseSse } from '../src/sse.ts'
 import { providerError } from '../src/transport.ts'
-import { assemble, chunks, end, events, MODEL, sse, start, textEvents } from './helpers.ts'
+import { adapter, assemble, chunks, end, events, MODEL, options, server, sse, start, textEvents, user } from './helpers.ts'
 
 describe('Messages stream', () => {
   it('streams text already present in the starting block', async () => {
@@ -34,6 +36,84 @@ describe('Messages stream', () => {
     expect(result.output.filter(chunk => chunk.type === 'block-start').map(chunk => chunk.index)).toEqual([0, 1])
   })
 
+  it('pairs results by call ID across Flash 1214 HTTP turns even when the second call finishes first', async () => {
+    const model = 'deepseek-flash'
+    const first = [
+      { ...start, message: { ...start.message, model } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'a', name: 'read', input: { page: 1 } } },
+      { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'b', name: 'read', input: { page: 2 } } },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'content_block_stop', index: 0 },
+      ...end('tool_use'),
+    ]
+    const reply = [{ ...start, message: { ...start.message, model } }, ...textEvents.slice(1)]
+    const http = await server((response, count) => response.end(sse(count === 1 ? first : reply)))
+    try {
+      const llm = adapter({ baseURL: http.url })
+      const history = [user()]
+      const turn = await assemble(llm.stream(options({ model, messages: history })), model)
+      const second = await assemble(llm.stream(options({ model, messages: [
+        ...history, turn.message,
+        createToolResultMessage({ callId: brandString<ToolCallId>('b'), content: [{ type: 'text', text: 'second' }], isError: false }),
+        createToolResultMessage({ callId: brandString<ToolCallId>('a'), content: [{ type: 'text', text: 'failed' }], isError: true }),
+      ] })), model)
+      expect(second.assembler.finish.kind).toBe('stop')
+      expect(http.requests.map(request => request.body.model)).toEqual([model, model])
+      expect(http.requests[1]?.body.messages).toEqual([
+        { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+        { role: 'assistant', content: [
+          { type: 'tool_use', id: 'a', name: 'read', input: { page: 1 } },
+          { type: 'tool_use', id: 'b', name: 'read', input: { page: 2 } },
+        ] },
+        { role: 'user', content: [
+          { type: 'tool_result', tool_use_id: 'b', content: [{ type: 'text', text: 'second' }], is_error: false },
+          { type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'failed' }], is_error: true },
+        ] },
+      ])
+    } finally {
+      await http.close()
+    }
+  })
+
+  it('assembles interleaved Flash 1214 calls in first-seen order and keeps the requested alias for replay', async () => {
+    const model = 'deepseek-flash'
+    const values = [
+      { ...start, message: { ...start.message, model } },
+      { type: 'content_block_start', index: 7, content_block: { type: 'tool_use', id: 'left', name: 'read', input: {} } },
+      { type: 'content_block_delta', index: 7, delta: { type: 'input_json_delta', partial_json: '{"page":' } },
+      { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'right', name: 'read', input: {} } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"page":2}' } },
+      { type: 'content_block_stop', index: 2 },
+      { type: 'content_block_delta', index: 7, delta: { type: 'input_json_delta', partial_json: '1}' } },
+      { type: 'content_block_stop', index: 7 },
+      ...end('tool_use'),
+    ]
+    const result = await assemble(translate(events(values), model), model)
+    expect(result.message.content).toEqual([
+      { type: 'tool-call', id: 'left', name: 'read', arguments: '{"page":1}' },
+      { type: 'tool-call', id: 'right', name: 'read', arguments: '{"page":2}' },
+    ])
+    expect(result.output.at(-1)).toMatchObject({
+      type: 'finish', reason: { kind: 'tool-calls' },
+      replayState: { response: { model }, blocks: [{ type: 'tool-call' }, { type: 'tool-call' }] },
+    })
+  })
+
+  it('rejects a repeated call id before emitting the second block even if the first already closed', async () => {
+    const first = { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'same', name: 'read', input: {} } }
+    const stream = translate(events([start, first, { type: 'content_block_stop', index: 2 },
+      { ...first, index: 9 }, { type: 'content_block_stop', index: 9 }, ...end('tool_use')]), 'deepseek-flash')
+    const output: string[] = []
+    const consume = async () => { for await (const chunk of stream) output.push(chunk.type) }
+    await expect(consume()).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
+    expect(output).toEqual(['block-start', 'tool-call-delta', 'block-end'])
+  })
+
+  it('rejects a tool_use stop without a tool block', async () => {
+    await expect(chunks(translate(events([...textEvents.slice(0, 4), ...end('tool_use')]), MODEL)))
+      .rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
+  })
+
   it.each(['end_turn', 'stop_sequence'])('maps %s and ignores forward-compatible envelope events', async (reason) => {
     const result = await chunks(translate(events([start, { type: 'future_event' }, ...textEvents.slice(1, 4), ...end(reason)]), MODEL))
     expect(result.at(-1)).toMatchObject({ reason: { kind: 'stop' } })
@@ -41,7 +121,14 @@ describe('Messages stream', () => {
 
   it('reports billed usage, then fails a refused response with CONTENT_REFUSED', async () => {
     const output: unknown[] = []
-    const consume = async () => { for await (const chunk of translate(events([...textEvents.slice(0, 4), ...end('refusal')]), MODEL)) output.push(chunk) }
+    const values = [
+      ...textEvents.slice(0, 4),
+      { type: 'message_delta', delta: { stop_reason: 'refusal' } },
+      ...textEvents.slice(1, 4),
+      { type: 'message_delta', delta: {}, usage: { output_tokens: 5 } },
+      { type: 'message_stop' },
+    ]
+    const consume = async () => { for await (const chunk of translate(events(values), MODEL)) output.push(chunk) }
     await expect(consume()).rejects.toMatchObject({ code: 'CONTENT_REFUSED' })
     expect(output.at(-1)).toEqual({ type: 'usage', usage: { inputTokens: 12, outputTokens: 5, totalTokens: 17 } })
     const blocked = { type: 'message_delta', delta: { stop_reason: 'refusal', stop_details: { type: 'refusal', explanation: 'blocked: messages.1.content.0' } } }
