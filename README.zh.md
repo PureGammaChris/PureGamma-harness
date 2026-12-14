@@ -4,11 +4,11 @@
 
 ![PureGamma Harness 燕子标志](pg-harness/assets/pg-harness-mark-ui.png)
 
-PureGamma Harness 将编程、浏览器自动化、办公、技能和上下文工具整合进一个可定制的智能体工作区。桌面版内置 DeepSeek Harness `0.3.0-rc.1` 引擎，保留其插件架构。
+PureGamma Harness 将编程、浏览器自动化、办公、技能和上下文工具整合进一个可定制的智能体工作区。本分支已同步上游截至 [`dsh-v0.3.0-rc.2`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2) 的改动。
 
-[下载桌面版](https://github.com/PureGammaChris/PureGamma-harness/releases) · [安装与插件说明](pg-harness/README.zh.md) · [用户指南](docs/user/guide/index.zh.md)
+[下载桌面版 `0.3.0-rc.1-pg.1`（RC1 引擎）](https://github.com/PureGammaChris/PureGamma-harness/releases/tag/puregamma-harness-v0.3.0-rc.1-pg.1) · [安装与插件说明](pg-harness/README.zh.md) · [用户指南](docs/user/guide/index.zh.md)
 
-[DeepSeek V4.1 Flash 1214](docs/user/guide/providers.zh.md) 沿用官方模型 ID `deepseek-flash`。新添加的 DeepSeek 模型默认启用文本与图片输入。使用纯文本服务时，请取消勾选图片。
+通过官方 API 使用 [DeepSeek V4.1 Flash 1214](https://api-docs.deepseek.com/updates/#deepseek-v41-flash-1214-update) 时，请在[模型设置](docs/user/guide/providers.zh.md)中选择 `deepseek-flash`。新添加的 DeepSeek 模型默认启用文本与图片输入。使用纯文本服务时，请取消勾选图片。
 
 <a id="harness-capabilities"></a>
 

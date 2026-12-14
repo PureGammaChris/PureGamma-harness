@@ -4,11 +4,11 @@ English | [中文](README.zh.md)
 
 ![PureGamma Harness swallow](pg-harness/assets/pg-harness-mark-ui.png)
 
-PureGamma Harness brings coding, browser automation, office work, skills, and context tools into one customizable agent workspace. This desktop edition ships the DeepSeek Harness `0.3.0-rc.1` engine and preserves its plugin architecture.
+PureGamma Harness brings coding, browser automation, office work, skills, and context tools into one customizable agent workspace. This branch includes the upstream changes through [`dsh-v0.3.0-rc.2`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2).
 
-[Download the desktop release](https://github.com/PureGammaChris/PureGamma-harness/releases) · [Installation and plugin guide](pg-harness/README.md) · [User guide](docs/user/guide/index.md)
+[Download desktop `0.3.0-rc.1-pg.1` (RC1 engine)](https://github.com/PureGammaChris/PureGamma-harness/releases/tag/puregamma-harness-v0.3.0-rc.1-pg.1) · [Installation and plugin guide](pg-harness/README.md) · [User guide](docs/user/guide/index.md)
 
-[DeepSeek V4.1 Flash 1214](docs/user/guide/providers.md) uses the official `deepseek-flash` model ID. Newly added DeepSeek models start with text and image input enabled. Turn Image off for text-only endpoints.
+For [DeepSeek V4.1 Flash 1214](https://api-docs.deepseek.com/updates/#deepseek-v41-flash-1214-update), select `deepseek-flash` in [provider settings](docs/user/guide/providers.md) when using the official API. New DeepSeek models start with Text and Image selected. Turn Image off for text-only endpoints.
 
 <a id="harness-capabilities"></a>
 
