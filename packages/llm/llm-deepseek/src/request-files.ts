@@ -51,13 +51,18 @@ function detailNamesFileId(detail: string, fileId: DeepSeekFileId): boolean {
   return false
 }
 
+/** Match complete ids only. An unrecognized id cannot narrow the set of possible images. */
+function namedFilesOrAll(files: readonly UsedRequestFile[], detail: string): readonly UsedRequestFile[] {
+  const exact = files.filter(file => detailNamesFileId(detail, file.fileId))
+  return exact.length > 0 ? exact : files
+}
+
 function staleMappings(
   files: readonly UsedRequestFile[],
   detail: string,
-): UsedRequestFile[] {
+): readonly UsedRequestFile[] {
   const unique = [...new Map(files.map(file => [`${file.version.variantId}\0${file.fileId}`, file])).values()]
-  const exact = unique.filter(file => detailNamesFileId(detail, file.fileId))
-  return exact.length > 0 ? exact : unique
+  return namedFilesOrAll(unique, detail)
 }
 
 function normalizedImageFacts(
@@ -75,13 +80,14 @@ function normalizedImageDiagnostic(
   providerMessage: string,
   providerDetail: string,
 ): string {
-  const exact = files.find(file => detailNamesFileId(providerDetail, file.fileId))
-  const target = exact ?? (files.length === 1 ? files[0] : undefined)
+  // One upload can appear in both the user turn and subsequent tool results.
+  const matches = namedFilesOrAll(files, providerDetail)
+  const target = matches.length === 1 ? matches[0] : undefined
   if (target !== undefined) {
     return `DeepSeek rejected normalized image ${normalizedImageFacts(target)}: ${providerMessage}. `
       + 'The provider rejected bytes already normalized by the harness; PNG, JPEG, WebP, and GIF remain supported input formats.'
   }
-  const candidates = [...new Map(files.map(file => [
+  const candidates = [...new Map(matches.map(file => [
     `${file.version.variantId}\0${file.location.message}\0${file.location.image}`,
     file,
   ])).values()]
@@ -169,7 +175,7 @@ export class RequestFiles {
    * @param status - rejected request's HTTP status.
    * @param message - provider's error message.
    * @param detail - provider error classification fields.
-   * @returns the image diagnostic or the original provider message.
+   * @returns all matching image positions, every candidate when no id matches, or the original provider message.
    */
   errorMessage(status: number, message: string, detail: string): string {
     return status === 400 && this.used.length > 0 && providerRejectedNormalizedImage(detail)

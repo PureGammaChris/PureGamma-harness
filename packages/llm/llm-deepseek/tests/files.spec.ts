@@ -157,6 +157,34 @@ describe('Messages Files requests', () => {
     expect(h.invalidate).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { detail: 'invalid image file-a and file-b-preview', positions: ['message 1, image 1', 'message 3, image 2'] },
+    { detail: 'unsupported image file-b, file-a, file-b', positions: ['message 1, image 1', 'message 3, image 1', 'message 3, image 2'] },
+    { detail: 'unsupported image file-a-preview, file-b', positions: ['message 3, image 1'] },
+    { detail: 'unsupported image file-a-preview', positions: ['message 1, image 1', 'message 3, image 1', 'message 3, image 2'] },
+  ])('locates every rejected Flash screenshot across user and tool turns for "$detail"', async ({ detail, positions }) => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => rejected(detail))
+    vi.stubGlobal('fetch', fetchImpl)
+    const h = harness()
+    const callId = brandString<ToolCallId>('screen')
+    const messages = [
+      ...request([ref]).messages,
+      createAssistantMessage({
+        source: { provider: 'deepseek-official', model },
+        content: [{ type: 'tool-call', id: callId, name: 'read_image', arguments: '{}' }],
+      }),
+      createToolResultMessage({ callId, isError: false, content: [
+        { type: 'image', attachment: second }, { type: 'image', attachment: ref },
+      ] }),
+    ]
+    const failure: unknown = await chunks(h.adapter.stream(options({ model, messages }))).catch((error: unknown) => error)
+    expect(failure).toMatchObject({ code: 'INVALID_REQUEST' })
+    expect((failure as Error).message.match(/message \d+, image \d+/gu)).toEqual(positions)
+    expect(h.ensureUploaded).toHaveBeenCalledTimes(2)
+    expect(h.invalidate).not.toHaveBeenCalled()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
   it('switches every retained image to inline after a partial upload failure', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => success())
     vi.stubGlobal('fetch', fetchImpl)
